@@ -2,6 +2,7 @@
 All changes to this chart will be documented in this file.
 
 ## [2026.6.1000]
+* Update MCP image to `sonarsource/sonarqube-mcp:2026.6.0`
 * With a web context, route the MCP OAuth discovery path `/.well-known/oauth-authorization-server/<web context>` in every Ingress host whose path is not `/` or `/*`, and in the default HTTPRoute rule
 * Add `applicationNodes.terminationGracePeriodSeconds` and `searchNodes.terminationGracePeriodSeconds` (unset by default, minimum 0). Remove the deprecated and unused top-level `terminationGracePeriodSeconds`
 * Support private CA imports in the Agent Orchestrator while keeping its default read-only root filesystem
