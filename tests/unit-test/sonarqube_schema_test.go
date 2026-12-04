@@ -16,6 +16,7 @@ import (
 var chartPath string = "../../charts/sonarqube"
 var releaseName string = "sonarqube"
 var expectedContainerImage string = "sonarqube:26.12.0.136340"
+var ciImageRunSuffix string = "47105596306-1" // docker-sonarqube run that built the ci-values image
 var sqStsTemplate []string = []string{"templates/sonarqube-sts.yaml"}
 
 func newSQHelmOptions() *helm.Options {
@@ -141,7 +142,7 @@ func TestCiValues(t *testing.T) {
 	rendered := renderSQStsTemplate(t, chartPath+"/ci/ci-values.yaml", newSQHelmOptions())
 	actualContainers := rendered.Spec.Template.Spec.Containers
 	assert.Equal(t, 1, len(actualContainers))
-	assert.Equal(t, "sonarsource/"+expectedContainerImage+"-master-community", actualContainers[0].Image)
+	assert.Equal(t, "sonarsource/"+expectedContainerImage+"-"+ciImageRunSuffix+"-community", actualContainers[0].Image)
 }
 
 // TestCiOpenshiftVerifierValues loads the values used by the OpenShift Verifier at runtime: like
@@ -157,7 +158,7 @@ func TestCiOpenshiftVerifierValues(t *testing.T) {
 		ciValuesFile  string
 		expectedImage string
 	}{
-		{ciValuesFile: "ci-values.yaml", expectedImage: "sonarsource/" + expectedContainerImage + "-master-community"},
+		{ciValuesFile: "ci-values.yaml", expectedImage: "sonarsource/" + expectedContainerImage + "-" + ciImageRunSuffix + "-community"},
 		{ciValuesFile: "agentic-values.yaml", expectedImage: "sonarqube:2026.5.0-enterprise"},
 	}
 	for _, tc := range table {
