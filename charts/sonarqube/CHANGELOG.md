@@ -2,6 +2,7 @@
 All changes to this chart will be documented in this file.
 
 ## [2026.6.1000]
+* Update MCP image to `sonarsource/sonarqube-mcp:2026.6.0`
 * With a web context, route the MCP OAuth discovery path `/.well-known/oauth-authorization-server/<web context>` in every Ingress host whose path is not `/` or `/*`, and in the default HTTPRoute rule
 * Render `terminationGracePeriodSeconds` on the SonarQube pod. It is now unset by default (Kubernetes default of 30s) and accepts 0 or more. If you set it explicitly, or upgrade with `--reuse-values` from a chart that still has the old default of 60, the pod restarts once on upgrade
 * Support private CA imports in the Agent Orchestrator while keeping its default read-only root filesystem
