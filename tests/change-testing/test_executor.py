@@ -156,8 +156,13 @@ def test_history_is_read_from_the_newest_artifact(monkeypatch):
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr(ct.HISTORY, json.dumps({"runs": [{"date": "d", "bugs": [{"id": "b"}]}]}))
-    monkeypatch.setattr(ct, "github_api", lambda *_: {"artifacts": [{"id": 7, "expired": False}]})
-    history = ct.load_history("o/r", "token", fetch_zip=lambda artifact: archive.getvalue())
+    artifacts = [{"id": 6, "expired": False, "workflow_run": {"head_branch": "feature"}},
+                 {"id": 7, "expired": False, "workflow_run": {"head_branch": "master"}}]
+    monkeypatch.setattr(ct, "github_api", lambda *_: {"artifacts": artifacts})
+    fetched = []
+    history = ct.load_history("o/r", "token", fetch_zip=lambda a: fetched.append(a["id"]) or archive.getvalue(),
+                              branch="master")
+    assert fetched == [7]
     assert history["runs"][0]["bugs"] == [{"id": "b"}]
 
 
@@ -165,8 +170,8 @@ def test_no_history_without_a_token_or_when_it_cannot_be_read(monkeypatch):
     def offline(*_):
         raise urllib.error.URLError("offline")
     monkeypatch.setattr(ct, "github_api", offline)
-    assert ct.load_history("", "") == {"runs": []}
-    assert ct.load_history("o/r", "token") == {"runs": []}
+    assert ct.load_history("o/r", "token", branch="") == {"runs": []}
+    assert ct.load_history("o/r", "token", branch="master") == {"runs": []}
 
 
 # ---- values and instances -----------------------------------------------------------------------
@@ -592,13 +597,16 @@ def test_the_action_server_queues_runs_and_reports_actions(executor, monkeypatch
         assert post(b"not json")[0] == 400
         assert post({}, path="/other")[0] == 404
         code, entry = post({"id": "g1", "type": "get", "instance": target, "kind": "pods"})
+        assert code == 200  # read-only: answered at once, not queued behind a long install
+        assert entry["output"] == "did <g1>"
+        code, entry = post({"id": "u1", "type": "uninstall", "instance": target})
         assert code == 202
         assert entry["status"] == "queued"
-        raw = result_of("g1")
-        assert json.loads(raw)["output"] == "did <g1>"
+        raw = result_of("u1")
+        assert json.loads(raw)["output"] == "did <u1>"
         assert "<" not in raw
         assert len(json.loads(urllib.request.urlopen(f"{url}/instances").read())) == 1
-        assert len(json.loads(urllib.request.urlopen(f"{url}/actions").read())) == 2
+        assert len(json.loads(urllib.request.urlopen(f"{url}/actions").read())) == 3
     finally:
         server.shutdown()
 
@@ -758,3 +766,86 @@ def test_the_password_pool_has_a_bounded_size(repo, size):
 def test_excluded_paths_must_be_plain_repository_paths():
     with pytest.raises(SystemExit, match="plain repository path"):
         ct.pathspec({"excluded_paths": ["../outside"]})
+
+
+def test_a_failed_install_is_removed_and_frees_the_cluster(running):
+    running.cluster.answers["jsonpath={.data.postgres-password}"] = done("", returncode=1, stderr="not found")
+    entry = running.run({"id": "i1", "type": "install", "environment": "sonarqube-dce", "version": "head",
+                         "profile": "small", "values": {}})
+    assert entry["status"] == "failed"
+    assert entry["instance"] == "sonarqube-dce-1"
+    assert running.state["instances"]["sonarqube-dce-1"]["stopped"] is True
+    assert running.used_weight() == 0
+
+
+def test_an_install_in_progress_counts_once(running, monkeypatch):
+    seen = {}
+
+    def install(instance, verb):
+        seen["weight"] = running.used_weight()
+        return done(returncode=1, stderr="stop here")
+    monkeypatch.setattr(ct.Instance, "install_or_upgrade", install)
+    action = {"id": "i1", "type": "install", "environment": "sonarqube", "version": "head", "profile": "minimal",
+              "values": {}}
+    assert running.submit(action)["status"] == "queued"
+    running.run(action)
+    assert seen["weight"] == 1
+
+
+def test_a_seed_retry_never_changes_the_password_twice(repo, monkeypatch):
+    ct.make_password_pool(1)
+    calls, failures = [], ["/api/projects/create"]
+
+    def api(port, path, auth=None, data=None):
+        calls.append(path)
+        if path in failures:
+            failures.remove(path)
+            raise urllib.error.URLError("timeout")
+        return "{}"
+    monkeypatch.setattr(ct, "api", api)
+    instance = ct.Instance(CATALOG, instance_data(number=1))
+    with pytest.raises(urllib.error.URLError):
+        ct.secure_and_seed(instance, CATALOG)
+    ct.secure_and_seed(instance, CATALOG)
+    assert calls == ["/api/users/change_password", "/api/projects/create", "/api/projects/create"]
+
+
+def test_agent_files_are_never_read_through_a_link(repo):
+    (repo / "secret.json").write_text("runner-only")
+    out = repo / ct.WORK / "out"
+    out.mkdir(parents=True)
+    (out / "report.json").symlink_to(repo / "secret.json")
+    with pytest.raises(ValueError, match="link or outside"):
+        ct.read_agent_file(out / "report.json")
+    ct.cmd_keep(type("Args", (), {"result": str(out / "report.json")})())
+    assert not (repo / "state/report-raw.json").exists()
+
+
+def test_a_planted_symlink_is_replaced_not_followed(repo):
+    target = repo / "executor.py"
+    target.write_text("trusted")
+    (repo / ct.WORK).mkdir(parents=True)
+    (repo / ct.CREDENTIALS).symlink_to(target)
+    ct.make_password_pool(1)
+    ct.take_password("sonarqube-1")
+    ct.save_credentials()
+    assert target.read_text() == "trusted"
+    assert not (repo / ct.CREDENTIALS).is_symlink()
+
+
+def test_the_report_keeps_the_schema_keys_and_types_only():
+    cleaned = ct.clean_report({"extra": "leaked", "bugs": [{"title": "t", "evidence": "one string"}, "bad"]})
+    assert "extra" not in cleaned
+    assert cleaned["bugs"][0]["evidence"] == ["one string"]
+    assert len(cleaned["bugs"]) == 1
+
+
+def test_teardown_keeps_a_public_action_summary_without_purposes_or_outputs(repo, monkeypatch):
+    FakeCluster(monkeypatch)
+    (repo / "state").mkdir()
+    ct.ACTIONS_LOG.write_text(json.dumps({"id": "a1", "type": "get", "status": "ok", "purpose": "secret-purpose",
+                                          "output": "secret-output"}) + "\n")
+    ct.cmd_teardown(None)
+    summary = (repo / "state/actions-summary.jsonl").read_text()
+    assert "secret" not in summary
+    assert '"id": "a1"' in summary
