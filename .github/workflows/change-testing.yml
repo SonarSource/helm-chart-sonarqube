@@ -1,0 +1,263 @@
+name: Change testing
+
+# Tests the chart changes since the last release with one Codex session (SONAR-33718), the same design as
+# docker-sonarqube's change testing (SONAR-33702). The agent installs, upgrades and changes the charts on
+# a kind cluster through an action server on loopback, run by the executor
+# (.github/change-testing/executor.py), and tests SonarQube over loopback.
+#
+# Trust boundary:
+# - Codex runs as the codex-agent user (safety-strategy unprivileged-user): no sudo, not in the docker
+#   group, no kubeconfig, inside the loopback permission profile (.github/change-testing/codex-config.toml).
+#   The Portkey key stays in codex-action's proxy, which runs as the runner user.
+# - The executor, its catalog, prompt, state, kubeconfig and the charts it installs live outside the
+#   workspace and are taken before the model runs. Helm values come from snapshotted profiles plus
+#   allowlisted keys only: a free value could reach the kind node, a privileged container on the runner.
+# - The repository is public, and so are this run's logs and artifacts: the agent looks for functional
+#   bugs only, and the session is checked for throwaway passwords before it is uploaded.
+
+on:
+  # TEMPORARY: lets the PR run the workflow before it reaches master. Remove before merging.
+  pull_request:
+    paths:
+      - .github/workflows/change-testing.yml
+      - .github/change-testing/**
+      - tests/change-testing/**
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit or tag to test from (empty = where the branch forked from the newest chart release).
+        required: false
+        default: ""
+
+concurrency:
+  group: change-testing-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AGENT_USER: codex-agent
+  CODEX_VERSION: 0.149.1
+  CODEX_MODEL: gpt-6.1-sol
+  PORTKEY_ENDPOINT: https://api.portkey.ai/v1/responses
+  CODEX_ARGS: '["--ephemeral", "--config", "model_providers.codex-action-responses-proxy.http_headers.x-portkey-metadata=\"{\\\"_user\\\":\\\"helm-chart-sonarqube-change-testing\\\"}\""]'
+
+jobs:
+  executor-tests:
+    name: Test the change-testing executor
+    runs-on: github-ubuntu-latest-s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install pytest && python3 -m pytest tests/change-testing -v
+
+  test:
+    name: Test the chart changes since the last release
+    needs: executor-tests
+    runs-on: github-ubuntu-latest-m
+    timeout-minutes: 180
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Keep the harness out of the workspace
+        run: |
+          harness="$RUNNER_TEMP/change-testing-harness"
+          mkdir -p "$harness" "$RUNNER_TEMP/change-testing-state"
+          cp .github/change-testing/* "$harness/"
+          cp .github/scripts/setup_external_postgres.sh "$harness/"
+          {
+            echo "CT_HARNESS=$harness"
+            echo "CT_STATE_DIR=$RUNNER_TEMP/change-testing-state"
+            echo "CT_SECRETS_FILE=$RUNNER_TEMP/change-testing-secrets.json"
+            echo "EXECUTOR=$harness/executor.py"
+          } >> "$GITHUB_ENV"
+
+      # GH_TOKEN only reads the history artifact of earlier runs; no later step gets it.
+      - name: Collect the changes
+        id: context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base }}
+        run: python3 "$EXECUTOR" collect --base "$BASE"
+
+      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+        with:
+          version: 2026.3.13
+
+      - name: Set up Node.js
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: "24"
+
+      - name: Create kind cluster
+        uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          kubectl_version: v1.37.1
+          config: .github/kind-config.yaml
+          cluster_name: change-testing
+
+      # The executor's kubeconfig, outside the workspace and readable by the runner user only.
+      - name: Keep the kubeconfig to the executor
+        run: |
+          install -m 600 "$HOME/.kube/config" "$RUNNER_TEMP/kubeconfig"
+          rm -f "$HOME/.kube/config"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Load credentials
+        id: secrets
+        uses: SonarSource/vault-action-wrapper@881045d830534a70ec3c7c275fa3714412c8ff6e # 3.6.1
+        with:
+          secrets: |
+            development/kv/data/docker/sonardockerrw username | docker_username;
+            development/kv/data/docker/sonardockerrw access_token_rwd | docker_password;
+            development/kv/data/portkey/server-platform-squad/deva api_key | PORTKEY_API_KEY;
+
+      # Before the model runs: the shared Postgres, the pull secret the executor copies into each instance's
+      # namespace, and both charts (head and the newest release) with their dependencies.
+      - name: Prepare the cluster and the charts
+        env:
+          DOCKER_USERNAME: ${{ fromJSON(steps.secrets.outputs.vault).docker_username }}
+          DOCKER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).docker_password }}
+          RELEASE: ${{ steps.context.outputs.release }}
+        run: |
+          kubectl create namespace ct-db
+          NAMESPACE=ct-db bash "$CT_HARNESS/setup_external_postgres.sh"
+          kubectl create namespace ct-secrets
+          kubectl create secret docker-registry pullsecret --namespace ct-secrets \
+            --docker-username="$DOCKER_USERNAME" --docker-password="$DOCKER_PASSWORD"
+          python3 "$EXECUTOR" snapshot --release "$RELEASE"
+
+      # The agent user reads the workspace and writes build/change-testing through a shared group, as in
+      # codex-action's examples/unprivileged-user.yml. It runs Codex and helm with sudo's secure_path.
+      - name: Create the agent user
+        run: |
+          sudo ln -sf "$(command -v node)" /usr/local/bin/node
+          sudo ln -sf "$(mise which helm)" /usr/local/bin/helm
+          sudo adduser --system --home "/home/$AGENT_USER" --shell /bin/bash --group "$AGENT_USER"
+          sudo usermod -a -G "$AGENT_USER" runner
+          sudo usermod -a -G runner "$AGENT_USER"
+          if id -nG "$AGENT_USER" | grep -qwE 'docker|sudo'; then
+            echo "::error::$AGENT_USER must not be in the docker or sudo group"; exit 1
+          fi
+          sudo chown -R "runner:$AGENT_USER" "$GITHUB_WORKSPACE"
+          sudo chmod -R g+rwX "$GITHUB_WORKSPACE"
+          sudo find "$GITHUB_WORKSPACE" -type d -exec chmod g+s {} +
+          sudo -u "$AGENT_USER" -H git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if sudo -u "$AGENT_USER" -H env -i PATH=/usr/local/bin:/usr/bin:/bin KUBECONFIG="$KUBECONFIG" \
+               kubectl get namespaces >/dev/null 2>&1; then
+            echo "::error::$AGENT_USER can reach the cluster"; exit 1
+          fi
+          echo "CT_AGENT_USER=$AGENT_USER" >> "$GITHUB_ENV"
+
+      - name: Write the prompt
+        id: prompt
+        env:
+          REQUEST: >-
+            Test the helm-chart-sonarqube changes between ${{ steps.context.outputs.base }} and
+            ${{ steps.context.outputs.head }} (mode ${{ steps.context.outputs.mode }}; users upgrade from
+            ${{ steps.context.outputs.release }}) listed in the data.
+        run: |
+          python3 "$EXECUTOR" prompt --request "$REQUEST"
+          # Same layout codex-action creates for unprivileged-user, plus our permission profile: the proxy
+          # (runner user) writes its server-info file here, and codex-action locks it down afterwards.
+          # config.toml must be readable by the runner user: codex-action merges its provider settings
+          # into it and silently starts from an empty file when it can't read it.
+          sudo install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 755 "/home/$AGENT_USER/.codex"
+          sudo install -m 666 /dev/null "/home/$AGENT_USER/.codex/$GITHUB_RUN_ID.json"
+          sudo install -o "$AGENT_USER" -g "$AGENT_USER" -m 644 "$CT_HARNESS/codex-config.toml" "/home/$AGENT_USER/.codex/config.toml"
+
+      - name: Start the action server
+        run: |
+          nohup python3 "$EXECUTOR" serve > "$CT_STATE_DIR/action-server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/action-server.pid"
+          port=$(jq -r .action_server_port "$CT_HARNESS/environments.json")
+          for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$port/instances" > /dev/null && exit 0; sleep 1; done
+          cat "$CT_STATE_DIR/action-server.log"; exit 1
+
+      - name: Test
+        timeout-minutes: 100
+        continue-on-error: true
+        uses: openai/codex-action@52fe01ec70a42f454c9d2ebd47598f9fd6893d56 # v1
+        with:
+          openai-api-key: ${{ fromJSON(steps.secrets.outputs.vault).PORTKEY_API_KEY }}
+          responses-api-endpoint: ${{ env.PORTKEY_ENDPOINT }}
+          prompt-file: ${{ steps.prompt.outputs.prompt-file }}
+          output-file: ${{ github.workspace }}/build/change-testing/out/report.json
+          output-schema-file: ${{ runner.temp }}/change-testing-harness/report.schema.json
+          permission-profile: loopback
+          safety-strategy: unprivileged-user
+          codex-user: ${{ env.AGENT_USER }}
+          codex-version: ${{ env.CODEX_VERSION }}
+          codex-args: ${{ env.CODEX_ARGS }}
+          model: ${{ env.CODEX_MODEL }}
+          effort: high
+
+      # Nothing the agent started may outlive its step and touch the files read below.
+      - name: Stop the agent processes and the action server
+        if: always()
+        run: |
+          sudo pkill -KILL -u "$AGENT_USER" || true
+          if [ -f "$RUNNER_TEMP/action-server.pid" ]; then kill "$(cat "$RUNNER_TEMP/action-server.pid")" || true; fi
+          pkill -f 'kubectl port-forward' || true
+
+      - name: Report
+        if: always() && steps.context.outcome == 'success'
+        run: |
+          python3 "$EXECUTOR" keep --result build/change-testing/out/report.json
+          python3 "$EXECUTOR" publish
+
+      - name: Collect the pod logs
+        if: always()
+        run: test -z "$EXECUTOR" || python3 "$EXECUTOR" teardown
+
+      # upload-artifact only takes paths in the workspace.
+      - name: Collect the session files
+        if: always()
+        run: |
+          test -n "$CT_STATE_DIR" || exit 0
+          rm -rf build/session && mkdir -p build && cp -R "$CT_STATE_DIR" build/session
+          rm -rf build/session/charts build/session/profiles
+
+      # The repository is public, and so is the artifact: never upload a session that still holds a
+      # throwaway password (they are kept out of the prompt and scrubbed; this is the check).
+      - name: Check the session files for passwords
+        if: always()
+        id: verify
+        run: test ! -d build/session || python3 "$EXECUTOR" verify build/session
+
+      - name: Save the session
+        if: always() && steps.verify.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-testing-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/session/
+            !build/session/history/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Read by the next run: when areas were tested and which bugs were already reported. PR runs do not
+      # save it, so a branch cannot shape what master tests.
+      - name: Save the history
+        if: always() && github.event_name != 'pull_request' && steps.verify.outcome == 'success' && hashFiles('build/session/history/history.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change-testing-history
+          path: build/session/history/history.json
+          retention-days: 90
