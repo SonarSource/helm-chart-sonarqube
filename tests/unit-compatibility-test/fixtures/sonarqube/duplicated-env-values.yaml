@@ -6,7 +6,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-prometheus-ce-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 data:
@@ -131,7 +131,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube-prometheus-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 data:
@@ -147,7 +147,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 spec:
@@ -169,7 +169,7 @@ metadata:
   name: duplicated-env-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
     app.kubernetes.io/name: duplicated-env-values.yaml
@@ -177,7 +177,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: duplicated-env-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.6-enterprise"
+    app.kubernetes.io/version: "2026.5.7-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -189,12 +189,12 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 48f0a1bddbb20d03180d719d9ee043701e957d5f7ffd432e518f6102c4152492
-        checksum/init-sysctl: d8b470f4d82d07de13d75b660a157a3dda128a91955275a3fa56f1d323008fea
-        checksum/plugins: c386fe6b4e690b423383ae91dfd7b6aa74af55e9f9a58fa6ea353c6cfdb6719a
-        checksum/secret: 75d42884cae99b95423d46fa0314a4966a6fe0d56f52c2db8ac6636a764ef94e
-        checksum/prometheus-config: ccefc210b95610bba84e1f55c568ef71ba31fe9837cfa1046fdd4d8bfe51ab6b
-        checksum/prometheus-ce-config: 436121d8effe8ac1a9ff8fbf2aaaaf8c1f8a6409c68868587cccced0177e0e85
+        checksum/config: b4181cd0ec4c7acbeaf00945ecc554fd9c99f468b4e2df1c682f3b02ed423abe
+        checksum/init-sysctl: 793dc41222d92f08d4fbe00f7d78217f934985eda69b107e4a6e06f7ca7015c4
+        checksum/plugins: db91c3f30da87f147214a50c259e7668c62579b9b40a5bb6e4ad867a6d797f16
+        checksum/secret: b6abcd5769e22a0cdde02285d60571eca1f28159cf3f4d5fd11311649cca6f93
+        checksum/prometheus-config: 1d2a7a24a355e8eafc70f8fa0a821d3469e789ba3197a9ff8eba334657fc37be
+        checksum/prometheus-ce-config: ad5f530264aaa3059a5a696e3c84e16d7ea0c474a5636e3869c7e5091404dd5c
       labels:
         app: sonarqube
         release: duplicated-env-values.yaml
@@ -204,7 +204,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -229,7 +229,7 @@ spec:
               value: -javaagent:/opt/sonarqube/data/jmx_prometheus_javaagent.jar=8001:/opt/sonarqube/conf/prometheus-ce-config.yaml
                 -Xms2G -Xmx2G -DsomeOption=some/Value
         - name: inject-prometheus-exporter
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -279,7 +279,7 @@ spec:
                 -Xms2G -Xmx2G -DsomeOption=some/Value
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -302,7 +302,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -429,14 +429,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: duplicated-env-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: duplicated-env-values.yaml-ui-test
-      image: "sonarqube:2026.5.6-enterprise"
+      image: "sonarqube:2026.5.7-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [

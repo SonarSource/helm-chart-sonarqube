@@ -6,7 +6,7 @@ metadata:
   name: default-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: default-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: default-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: default-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: default-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: default-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: default-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
     app.kubernetes.io/name: default-values.yaml
@@ -145,7 +145,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: default-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.6-enterprise"
+    app.kubernetes.io/version: "2026.5.7-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 142552e2b39001af12a610d5791e99db45c447e62191f3edfb07c8ced9129417
-        checksum/init-sysctl: 53c91d4dd19da912015fd3a939dd00c7e85bea258b9e3f6d44734dff13b215a1
-        checksum/plugins: f15d605a34b50129274c61bf24182893170a77ca5d0c406d8514e74998939190
-        checksum/secret: ce73f380c6fe12c62746ac32bba08f5e7ed5565b76a0473f50434328c1386369
+        checksum/config: c43ef146c5865b6f55527587a87492d84c4d2426fe4a707b3883b11624a995c8
+        checksum/init-sysctl: 276f60f46918e1d48edd2de3307e509171b4b5bba715b5cc4fd3847f86084310
+        checksum/plugins: a732dd4f8904da2de7b7bbadb975af3d175b6ce7b03d899d8dc89306c9dabc0e
+        checksum/secret: 9b9a74fd770d0c23f08dc68609781fde0d0f72a85125b5366133b68a9e9ddeaf
       labels:
         app: sonarqube
         release: default-values.yaml
@@ -170,7 +170,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -189,7 +189,7 @@ spec:
               value: ""
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -308,14 +308,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: default-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: default-values.yaml-ui-test
-      image: "sonarqube:2026.5.6-enterprise"
+      image: "sonarqube:2026.5.7-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [

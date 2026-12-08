@@ -6,7 +6,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -134,7 +134,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -157,7 +157,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 spec:
@@ -179,7 +179,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -199,7 +199,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: wait-for-sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -278,7 +278,7 @@ metadata:
   name: mcp-web-context-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
     app.kubernetes.io/name: mcp-web-context-values.yaml
@@ -286,7 +286,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: mcp-web-context-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.6-enterprise"
+    app.kubernetes.io/version: "2026.5.7-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -298,10 +298,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 120d64a16040e938cb19997bdfeaca37eb919d20335456fa2ea4e8b70f5134e3
-        checksum/init-sysctl: bb0595b7f64cb1eb8acedab728769aaa19bbd35dbb1c1cdbc5a0111a6467eab7
-        checksum/plugins: 642785b23959b8c59b9005c428db71b6a4d6620251d37df1c113cd1dc9f5c8f5
-        checksum/secret: 1ed782cd119b913cb54267f2b2af2198ba9d15ba424cd5be1ca468b9d4d96aa2
+        checksum/config: 9802f005fe05f8d37b123630a0bb500208f5c4050ae1bd81f5a563f1b42e099b
+        checksum/init-sysctl: bb4f1140007238874c29474c903788ddb26348308c0ac85821f016b09ca48736
+        checksum/plugins: fd10c51adf941d07c50a3b94273d6efe4d8d745d076b9278d7786c0a814caffe
+        checksum/secret: 5938a7d06fa2c540349f4b53186cc9e1e9c2b0a49e69ffb168c024a4d38b3c45
       labels:
         app: sonarqube
         release: mcp-web-context-values.yaml
@@ -311,7 +311,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -330,7 +330,7 @@ spec:
               value: ""
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -347,7 +347,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -453,14 +453,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: mcp-web-context-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: mcp-web-context-values.yaml-ui-test
-      image: "sonarqube:2026.5.6-enterprise"
+      image: "sonarqube:2026.5.7-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [

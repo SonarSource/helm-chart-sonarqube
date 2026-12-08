@@ -6,7 +6,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: custom-image-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
     app.kubernetes.io/name: custom-image-values.yaml
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: dbf13986e1c02b78f8215f3c4e3033463b0c08c0dbaa70d4d789b0b613033c79
-        checksum/init-sysctl: 19e9dd77cf5e37a14b48f046c5ba8f9d8cff3acc01178836cdf5fe74c4ddc164
-        checksum/plugins: 69b2d9b85edf2148c3675a0b131e3f2c23ea730325b445e523f6ad4fee61869a
-        checksum/secret: 21d888e8de868227cdc190cc400c74d4d785ce45764659e38ca4e4e300946263
+        checksum/config: 61454cc37babb8e3d637a4655b2acdae0a5b6d6ff6645b90baeb5437b57930d9
+        checksum/init-sysctl: aca80e09325e601214e87b9b32e8ea7a2f8f5e73b7828d7268888f88a3d413a0
+        checksum/plugins: fa8d9b48227f89c4291911179b38e7dec6c9e61f681cd83bbc6efad25a9312d2
+        checksum/secret: d3d5731ebb3ff9a0754461498aa18c3fd111860ff1af28e7cea9d736669d55f8
       labels:
         app: sonarqube
         release: custom-image-values.yaml
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -308,7 +308,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: custom-image-values.yaml
     heritage: Helm
 spec:
