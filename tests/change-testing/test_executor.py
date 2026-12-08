@@ -340,3 +340,25 @@ def test_scrub_covers_every_file_and_verify_blocks_the_upload(repo):
         ct.cmd_verify(type("Args", (), {"root": session})())
     ct.scrub(ct.load_passwords().values(), session)
     ct.cmd_verify(type("Args", (), {"root": session})())
+
+
+def test_chart_dependency_repositories_are_found_for_helm_repo_add():
+    chart_yaml = "dependencies:\n  - name: keda\n    version: 2.20.2\n    repository: https://kedacore.github.io/charts\n" \
+                 "  - name: pg\n    repository: oci://registry-1.docker.io/bitnamicharts\n"
+    assert ct.dependency_repositories(chart_yaml) == ["https://kedacore.github.io/charts"]
+    assert ct.repository_name("https://kedacore.github.io/charts") == "ct-kedacore-github-io-charts"
+
+
+def test_the_database_password_goes_on_stdin_never_on_the_command_line(monkeypatch):
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs.get("input")))
+        return subprocess.CompletedProcess(command, 0, "", "")
+    monkeypatch.setattr(ct, "kubectl", lambda *args, **kw: subprocess.CompletedProcess(args, 0, "czNjcjN0", ""))
+    monkeypatch.setattr(ct.subprocess, "run", fake_run)
+    instance = ct.Instance(CATALOG, {"id": "sonarqube-1", "number": 1, "environment": "sonarqube", "version": "head",
+                                     "profile": "minimal", "values": {}, "port": 10001})
+    instance.sql("CREATE DATABASE ct_1")
+    command, stdin = calls[0]
+    assert stdin == "s3cr3t" and "s3cr3t" not in " ".join(command) and "CREATE DATABASE ct_1" in command[-1]

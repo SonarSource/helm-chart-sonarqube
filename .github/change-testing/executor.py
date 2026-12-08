@@ -305,8 +305,24 @@ def export_charts(ref, target):
     archive = subprocess.run(["git", "archive", "--format=tar", ref, "charts"], check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", str(target)], input=archive, check=True)
     for chart in sorted((target / "charts").iterdir()):
-        if (chart / "Chart.yaml").exists():
-            subprocess.run(["helm", "dependency", "build", str(chart)], check=False, capture_output=True)
+        if not (chart / "Chart.yaml").exists():
+            continue
+        # helm dependency build only resolves repositories it knows by name.
+        for url in dependency_repositories((chart / "Chart.yaml").read_text()):
+            subprocess.run(["helm", "repo", "add", repository_name(url), url, "--force-update"],
+                           check=True, capture_output=True)
+        result = subprocess.run(["helm", "dependency", "build", str(chart)], capture_output=True, text=True)
+        if result.returncode:
+            raise SystemExit(f"helm dependency build {chart} at {ref} failed:\n{result.stdout}{result.stderr}")
+
+
+def dependency_repositories(chart_yaml):
+    """The http(s) repositories of a Chart.yaml's dependencies (OCI and file:// need no repo entry)."""
+    return sorted(set(re.findall(r"^\s*repository:\s*[\"']?(https?://[^\s\"']+)", chart_yaml, re.M)))
+
+
+def repository_name(url):
+    return "ct-" + re.sub(r"[^a-z0-9]+", "-", url.split("://", 1)[1].lower()).strip("-")[:50]
 
 
 def cmd_snapshot(args):
@@ -499,8 +515,10 @@ class Instance:
         """Namespace, database, and the secrets the chart reads, copied by the executor: the agent never sees them."""
         out = [kubectl("create", "namespace", self.namespace)]
         database = self.catalog["database"]
-        out.append(kubectl("exec", "-n", database["namespace"], database["pod"], "--", "sh", "-c",
-                           f"PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U {database['user']} -c 'CREATE DATABASE {self.database}'"))
+        created = self.sql(f"CREATE DATABASE {self.database}")
+        if created.returncode:
+            raise RuntimeError(f"could not create the database {self.database}: {created.stdout}{created.stderr}")
+        out.append(created)
         for secret in (database["secret"], self.catalog["pull_secret"]["name"]):
             source = database["namespace"] if secret == database["secret"] else self.catalog["pull_secret"]["namespace"]
             exported = kubectl("get", "secret", secret, "-n", source, "-o", "json")
@@ -510,6 +528,19 @@ class Instance:
                 out.append(subprocess.run(["kubectl", "apply", "-f", "-"], input=json.dumps(body),
                                           capture_output=True, text=True, env=kube_env(), timeout=60))
         return "\n".join((r.stdout + r.stderr).strip() for r in out if (r.stdout + r.stderr).strip())
+
+    def sql(self, statement):
+        """Run one statement on the shared Postgres. The password is read from its Secret and passed on stdin,
+        so it never appears in a command line or an output."""
+        database = self.catalog["database"]
+        secret = kubectl("get", "secret", database["secret"], "-n", database["namespace"],
+                         "-o", f"jsonpath={{.data.{database['secret_key']}}}")
+        if secret.returncode or not secret.stdout:
+            raise RuntimeError(f"cannot read the database secret: {secret.stderr.strip()}")
+        password = base64.b64decode(secret.stdout).decode()
+        return subprocess.run(["kubectl", "exec", "-i", "-n", database["namespace"], database["pod"], "--", "sh", "-c",
+                               f"PGPASSWORD=\"$(cat)\" psql -v ON_ERROR_STOP=1 -U {database['user']} -c '{statement}'"],
+                              input=password, capture_output=True, text=True, env=kube_env(), timeout=120)
 
     def install_or_upgrade(self, verb):
         args = [verb, self.release, self.chart_path(self.data["version"]), "-n", self.namespace, "--wait",
@@ -548,8 +579,7 @@ class Instance:
         out = [helm("uninstall", self.release, "-n", self.namespace, "--wait"),
                kubectl("delete", "namespace", self.namespace, "--wait=true", timeout=600)]
         database = self.catalog["database"]
-        out.append(kubectl("exec", "-n", database["namespace"], database["pod"], "--", "sh", "-c",
-                           f"PGPASSWORD=\"$POSTGRES_PASSWORD\" psql -U {database['user']} -c 'DROP DATABASE IF EXISTS {self.database}'"))
+        out.append(self.sql(f"DROP DATABASE IF EXISTS {self.database}"))
         return "\n".join((r.stdout + r.stderr).strip() for r in out)
 
 
