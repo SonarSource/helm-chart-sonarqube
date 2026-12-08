@@ -1,12 +1,14 @@
 """The trusted boundary of the change-testing workflow: what is collected, what the agent may ask for, and
 what is published."""
 import importlib.util
+import io
 import json
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ ct = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ct)
 
 CATALOG = ct.load_catalog(HARNESS / "environments.json")
+OLD_RELEASE = "sonarqube-2026.5.1000-sonarqube-dce-2026.5.1000"
 
 
 def commit(repo, path, text, message):
@@ -32,13 +35,17 @@ def git(repo, *args):
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
+def done(stdout="", returncode=0, stderr=""):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     git(tmp_path, "init", "-q", "-b", "master")
     git(tmp_path, "config", "user.email", "t@example.com")
     git(tmp_path, "config", "user.name", "t")
     commit(tmp_path, "README.md", "start\n", "start")
-    git(tmp_path, "tag", "sonarqube-2026.5.1000-sonarqube-dce-2026.5.1000")
+    git(tmp_path, "tag", OLD_RELEASE)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(ct, "TRUSTED", tmp_path / "state")
     monkeypatch.setattr(ct, "STATE", tmp_path / "state/state.json")
@@ -46,6 +53,8 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(ct, "SECRETS", tmp_path / "secrets.json")
     monkeypatch.setattr(ct, "HARNESS", HARNESS)
     monkeypatch.setattr(ct, "CATALOG", HARNESS / "environments.json")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     return tmp_path
 
 
@@ -60,16 +69,27 @@ def test_collect_keeps_chart_changes_with_their_areas(repo):
     commit(repo, "tests/unit-test/x_test.go", "t\n", "tests only")
     commit(repo, "google-cloud-marketplace-k8s-app/Dockerfile", "d\n", "marketplace only")
     policy = commit(repo, "charts/sonarqube-dce/templates/networkpolicy.yaml", "n\n", "SONAR-2 Policies")
-    context = ct.collect(CATALOG, "sonarqube-2026.5.1000-sonarqube-dce-2026.5.1000", "HEAD", fetch=no_fetch)
+    context = ct.collect(CATALOG, OLD_RELEASE, "HEAD", fetch=no_fetch)
     assert [c["sha"] for c in context["commits"]] == [chart, policy]
     assert context["commits"][0]["areas"] == ["sonarqube-chart"]
     assert context["commits"][1]["areas"] == ["sonarqube-dce-chart", "networking"]
     assert len(context["excluded_commits"]) == 2
 
 
+def test_a_mixed_commit_keeps_only_its_chart_files(repo):
+    (repo / "charts/sonarqube").mkdir(parents=True)
+    (repo / "charts/sonarqube/values.yaml").write_text("x: 1\n")
+    (repo / ".github/workflows").mkdir(parents=True)
+    (repo / ".github/workflows/ci.yml").write_text("on: push\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "SONAR-4 Chart and CI")
+    files = ct.collect(CATALOG, OLD_RELEASE, "HEAD", fetch=no_fetch)["commits"][0]["files"]
+    assert files == ["A\tcharts/sonarqube/values.yaml"]
+
+
 def test_security_fixes_are_excluded_by_their_message_with_a_neutral_reason(repo):
     commit(repo, "charts/sonarqube/values.yaml", "x\n", "SONAR-33343 Fix SSF-1718")
-    context = ct.collect(CATALOG, "sonarqube-2026.5.1000-sonarqube-dce-2026.5.1000", "HEAD", fetch=no_fetch)
+    context = ct.collect(CATALOG, OLD_RELEASE, "HEAD", fetch=no_fetch)
     assert context["commits"] == []
     assert context["excluded_commits"][0]["reason"] == ct.NEUTRAL_REASON
 
@@ -83,8 +103,15 @@ def test_the_cycle_starts_at_the_fork_of_the_newest_release_and_users_upgrade_fr
     git(repo, "checkout", "-q", "master")
     commit(repo, "charts/sonarqube/values.yaml", "x\n", "SONAR-3 A change of the cycle")
     base, reason, release = ct.resolve_base(CATALOG, "HEAD")
-    assert base == fork and release == "sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008"
+    assert base == fork
+    assert release == "sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008"
     assert "fork point" in reason
+
+
+@pytest.mark.parametrize("ref", ["--output=/tmp/x", "-n", "a..b", "", "x y", None])
+def test_refs_that_git_could_read_as_options_are_refused(ref):
+    with pytest.raises(SystemExit):
+        ct.safe_ref(ref)
 
 
 def test_only_public_tickets_are_read_without_credentials(repo):
@@ -93,57 +120,244 @@ def test_only_public_tickets_are_read_without_credentials(repo):
 
     def fetch(url):
         asked.append(url)
-        return json.dumps({"fields": {"summary": "Change it", "issuetype": {"name": "Task"}, "description": None}})
-    context = ct.collect(CATALOG, "sonarqube-2026.5.1000-sonarqube-dce-2026.5.1000", "HEAD", fetch=fetch)
-    assert len(asked) == 1 and "/issue/SONAR-7?" in asked[0]
-    assert context["commits"][0]["tickets"][0]["summary"] == "Change it"
+        return json.dumps({"fields": {"summary": "Change it", "issuetype": {"name": "Task"}, "description": {
+            "type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Why."}]}]}}})
+    ticket = ct.collect(CATALOG, OLD_RELEASE, "HEAD", fetch=fetch)["commits"][0]["tickets"][0]
+    assert len(asked) == 1
+    assert "/issue/SONAR-7?" in asked[0]
+    assert ticket == {"key": "SONAR-7", "type": "Task", "summary": "Change it", "description": "Why."}
 
 
-# ---- values -------------------------------------------------------------------------------------
+def test_collect_stays_under_the_prompt_limit(repo):
+    commit(repo, "charts/sonarqube/big.txt", "x" * 50000 + "\n", "big")
+    catalog = {**CATALOG, "limits": {**CATALOG["limits"], "max_context_bytes": 10000}}
+    context = ct.collect(catalog, OLD_RELEASE, "HEAD", fetch=no_fetch)
+    assert len(json.dumps(context).encode()) <= 10000
+    assert context["commits"][0]["diff_truncated"]
+
+
+def test_cmd_collect_writes_the_context_and_the_outputs(repo, monkeypatch, capsys):
+    commit(repo, "charts/sonarqube/values.yaml", "x\n", "SONAR-5 A change")
+    monkeypatch.setattr(ct, "http_get", no_fetch)
+    ct.cmd_collect(type("Args", (), {"base": OLD_RELEASE, "head": "HEAD"})())
+    context = ct.read_json(ct.CONTEXT)
+    assert context["mode"] == "changes"
+    assert context["release"] == OLD_RELEASE
+    assert "mode=changes" in capsys.readouterr().out
+
+
+def test_regression_mode_tests_the_areas_tested_least_recently():
+    history = {"runs": [{"date": "2026-12-01", "areas": ["sonarqube-chart"]},
+                        {"date": "2026-12-05", "areas": ["networking"]}]}
+    assert ct.pick_regression_areas(CATALOG, history, 2) == ["monitoring", "sonarqube-dce-chart"]
+
+
+def test_history_is_read_from_the_newest_artifact(monkeypatch):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr(ct.HISTORY, json.dumps({"runs": [{"date": "d", "bugs": [{"id": "b"}]}]}))
+    monkeypatch.setattr(ct, "github_api", lambda *_: {"artifacts": [{"id": 7, "expired": False}]})
+    history = ct.load_history("o/r", "token", fetch_zip=lambda artifact: archive.getvalue())
+    assert history["runs"][0]["bugs"] == [{"id": "b"}]
+
+
+def test_no_history_without_a_token_or_when_it_cannot_be_read(monkeypatch):
+    def offline(*_):
+        raise urllib.error.URLError("offline")
+    monkeypatch.setattr(ct, "github_api", offline)
+    assert ct.load_history("", "") == {"runs": []}
+    assert ct.load_history("o/r", "token") == {"runs": []}
+
+
+# ---- values and instances -----------------------------------------------------------------------
 
 def test_values_are_allowlisted_keys_within_their_type():
-    assert ct.check_values(CATALOG, "sonarqube", {"terminationGracePeriodSeconds": 120, "networkPolicy.enabled": True,
-                                                  "sonarqubeFolder": "", "initContainers.resources.limits.memory": "256Mi"}) \
-        == {"terminationGracePeriodSeconds": 120, "networkPolicy.enabled": True, "sonarqubeFolder": "",
-            "initContainers.resources.limits.memory": "256Mi"}
-    for values, message in (
-            ({"extraVolumes": [{"name": "host", "hostPath": {"path": "/"}}]}, "not allowlisted"),
-            ({"securityContext.privileged": True}, "not allowlisted"),
-            ({"terminationGracePeriodSeconds": 99999}, "must be"),
-            ({"terminationGracePeriodSeconds": True}, "must be"),
-            ({"networkPolicy.enabled": "yes"}, "must be"),
-            ({"sonarqubeFolder": "/etc"}, "must be"),
-            ({"initContainers.resources.limits.memory": "1Gi; rm -rf /"}, "must be"),
-            ("terminationGracePeriodSeconds=1", "must be an object")):
-        with pytest.raises(ct.PlanError, match=message):
-            ct.check_values(CATALOG, "sonarqube", values)
+    values = {"terminationGracePeriodSeconds": 120, "networkPolicy.enabled": True, "sonarqubeFolder": "",
+              "initContainers.resources.limits.memory": "256Mi"}
+    assert ct.check_values(CATALOG, "sonarqube", values) == values
+
+
+@pytest.mark.parametrize("values, message", [
+    ({"extraVolumes": [{"name": "host", "hostPath": {"path": "/"}}]}, "not allowlisted"),
+    ({"securityContext.privileged": True}, "not allowlisted"),
+    ({"terminationGracePeriodSeconds": 99999}, "must be"),
+    ({"terminationGracePeriodSeconds": True}, "must be"),
+    ({"networkPolicy.enabled": "yes"}, "must be"),
+    ({"sonarqubeFolder": "/etc"}, "must be"),
+    ({"initContainers.resources.limits.memory": "1Gi; rm -rf /"}, "must be"),
+    ("terminationGracePeriodSeconds=1", "must be an object"),
+])
+def test_values_outside_the_allowlist_are_refused(values, message):
+    with pytest.raises(ct.PlanError, match=message):
+        ct.check_values(CATALOG, "sonarqube", values)
 
 
 def test_dotted_values_become_nested_yaml():
     assert ct.nested({"a.b.c": 1, "a.d": True, "e": ""}) == {"a": {"b": {"c": 1}, "d": True}, "e": ""}
 
 
-def test_profiles_are_taken_before_the_model_runs(repo):
+def test_profiles_and_procedures_are_taken_before_the_model_runs(repo):
     (repo / "charts/sonarqube/ci").mkdir(parents=True)
     (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("image:\n  tag: staging\n")
     (repo / "charts/sonarqube-dce/ci").mkdir(parents=True)
     (repo / "charts/sonarqube-dce/ci/ci-values.yaml").write_text("searchNodes: {}\n")
+    (repo / "charts/sonarqube/README.md").write_text("# Upgrade\n\n```bash\nhelm upgrade <release>\n```\n")
     ct.cmd_snapshot(type("Args", (), {"release": "", "skip_charts": True})())
     (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("extraVolumes: [{hostPath: {path: /}}]\n")
     profiles = repo / "state/profiles"
+    small = json.loads((profiles / "sonarqube-dce/small.overlay.yaml").read_text())
     assert "staging" in (profiles / "sonarqube/ci.yaml").read_text()
-    assert json.loads((profiles / "sonarqube-dce/small.overlay.yaml").read_text())["ApplicationNodes"]["replicaCount"] == 1
+    assert small["ApplicationNodes"]["replicaCount"] == 1
+    assert small["gvisor"] == {"enabled": False, "installer": {"enabled": False}}
+    assert ct.read_json(ct.PROCEDURES)[0]["placeholders"] == ["<release>"]
+
+
+def test_catalog_paths_must_stay_in_the_repository(repo):
+    with pytest.raises(SystemExit, match="outside the repository"):
+        ct.repo_file("../../etc/passwd")
+
+
+def test_chart_dependency_repositories_are_found_for_helm_repo_add():
+    chart_yaml = "dependencies:\n  - name: keda\n    version: 2.20.2\n    repository: https://kedacore.github.io/charts\n" \
+                 "  - name: pg\n    repository: oci://registry-1.docker.io/bitnamicharts\n"
+    assert ct.dependency_repositories(chart_yaml) == ["https://kedacore.github.io/charts"]
+    assert ct.repository_name("https://kedacore.github.io/charts") == "ct-kedacore-github-io-charts"
+
+
+def test_a_failed_dependency_build_stops_the_snapshot(repo, monkeypatch):
+    commit(repo, "charts/sonarqube/Chart.yaml", "dependencies:\n  - repository: https://example.org/charts\n", "chart")
+    real_run = subprocess.run
+
+    def fake_run(command, **kwargs):
+        if command[0] == "helm":
+            return done(returncode=1 if command[1] == "dependency" else 0, stderr="no repository definition")
+        return real_run(command, **kwargs)
+    monkeypatch.setattr(ct.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit, match="no repository definition"):
+        ct.export_charts("HEAD", repo / "export")
+
+
+def instance_data(number=3, environment="sonarqube", version="head", values=None):
+    return {"id": f"{environment}-{number}", "number": number, "environment": environment, "version": version,
+            "profile": "minimal" if environment == "sonarqube" else "small", "values": values or {},
+            "port": 10000 + number}
 
 
 def test_an_instance_gets_its_own_namespace_database_and_release_name(repo):
-    data = {"id": "sonarqube-3", "number": 3, "environment": "sonarqube", "version": "head", "profile": "minimal",
-            "values": {"terminationGracePeriodSeconds": 60}, "port": 10003}
-    instance = ct.Instance(CATALOG, data)
+    instance = ct.Instance(CATALOG, instance_data(values={"terminationGracePeriodSeconds": 60}))
     files = instance.values_files()
-    assert instance.namespace == instance.release == "ct-3" and instance.database == "ct_3"
+    assert instance.namespace == "ct-3"
+    assert instance.release == "ct-3"
+    assert instance.database == "ct_3"
     assert json.loads(Path(files[2]).read_text())["jdbcOverwrite"]["jdbcUrl"].endswith("/ct_3")
     assert json.loads(Path(files[3]).read_text()) == {"terminationGracePeriodSeconds": 60}
     assert instance.chart_path("base").endswith("charts/base/charts/sonarqube")
+
+
+class FakeCluster:
+    """kubectl and helm as the executor calls them, answering from a small script."""
+
+    def __init__(self, monkeypatch):
+        self.calls = []
+        self.answers = {}
+        monkeypatch.setattr(ct, "kubectl", self.kubectl)
+        monkeypatch.setattr(ct, "helm", self.helm)
+        monkeypatch.setattr(ct, "run", lambda command, **kw: self.record(command))
+        monkeypatch.setattr(ct.subprocess, "run", lambda command, **kw: self.record(command, kw.get("input")))
+
+    def record(self, command, stdin=None):
+        self.calls.append((list(command), stdin))
+        for key, answer in self.answers.items():
+            if key in " ".join(command):
+                return answer
+        return done()
+
+    def kubectl(self, *args, timeout=300):
+        return self.record(["kubectl", *args])
+
+    def helm(self, *args, timeout=1200):
+        return self.record(["helm", *args])
+
+    def ran(self, text):
+        return any(text in " ".join(command) for command, _ in self.calls)
+
+
+def test_the_database_password_goes_on_stdin_never_on_the_command_line(repo, monkeypatch):
+    cluster = FakeCluster(monkeypatch)
+    cluster.answers["jsonpath={.data.postgres-password}"] = done("czNjcjN0")
+    ct.Instance(CATALOG, instance_data(number=1)).sql("CREATE DATABASE ct_1")
+    command, stdin = cluster.calls[-1]
+    assert stdin == "s3cr3t"
+    assert "s3cr3t" not in " ".join(command)
+    assert "CREATE DATABASE ct_1" in command[-1]
+
+
+def test_a_missing_database_secret_stops_the_install(repo, monkeypatch):
+    cluster = FakeCluster(monkeypatch)
+    cluster.answers["jsonpath={.data.postgres-password}"] = done("", returncode=1, stderr="not found")
+    instance = ct.Instance(CATALOG, instance_data(number=1))
+    with pytest.raises(RuntimeError, match="cannot read the database secret"):
+        instance.prepare_namespace()
+
+
+def test_preparing_a_namespace_copies_the_secrets_the_chart_reads(repo, monkeypatch):
+    cluster = FakeCluster(monkeypatch)
+    cluster.answers["jsonpath={.data.postgres-password}"] = done("czNjcjN0")
+    cluster.answers["get secret"] = done(json.dumps({"metadata": {"name": "x", "namespace": "ct-db", "uid": "u"},
+                                                     "data": {"k": "dg=="}}))
+    ct.Instance(CATALOG, instance_data(number=2)).prepare_namespace()
+    applied = [json.loads(stdin) for command, stdin in cluster.calls if command[:2] == ["kubectl", "apply"]]
+    assert cluster.ran("create namespace ct-2")
+    assert {body["metadata"]["namespace"] for body in applied} == {"ct-2"}
+    assert all("uid" not in body["metadata"] for body in applied)
+
+
+def test_install_upgrade_and_reads_use_the_instance_namespace(repo, monkeypatch):
+    cluster = FakeCluster(monkeypatch)
+    instance = ct.Instance(CATALOG, instance_data(number=4))
+    cluster.answers["get svc"] = done(json.dumps({"items": [
+        {"metadata": {"name": "headless"}, "spec": {"clusterIP": "None", "ports": [{"port": 9000}]}},
+        {"metadata": {"name": "ct-4"}, "spec": {"clusterIP": "10.0.0.1", "ports": [{"port": 9000}]}}]}))
+    cluster.answers["jsonpath={.items[*].metadata.name}"] = done("ct-4-0 ct-4-1")
+    cluster.answers["-o name"] = done("statefulset.apps/ct-4")
+    cluster.answers["jsonpath={.data.postgres-password}"] = done("czNjcjN0")
+    instance.install_or_upgrade("install")
+    assert instance.service() == "ct-4"
+    assert instance.pods() == ["ct-4-0", "ct-4-1"]
+    assert instance.workloads() == ["statefulset.apps/ct-4"]
+    instance.objects("pods")
+    instance.logs("ct-4-0")
+    instance.uninstall()
+    assert cluster.ran("install ct-4")
+    assert cluster.ran("logs -n ct-4 ct-4-0")
+    assert cluster.ran("delete namespace ct-4")
+
+
+def test_port_forwards_are_restarted_when_they_drop(monkeypatch):
+    started = []
+
+    class Process:
+        def __init__(self, command, **_kwargs):
+            started.append(command)
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else 1
+
+        def terminate(self):
+            self.alive = False
+    monkeypatch.setattr(ct.subprocess, "Popen", Process)
+    monkeypatch.setattr(ct.time, "sleep", lambda _s: None)
+    instance = type("I", (), {"id": "sonarqube-1", "namespace": "ct-1", "port": 10001, "service": lambda self: "ct-1"})()
+    forwards = ct.Forwards()
+    assert forwards.ensure(instance)
+    assert forwards.ensure(instance)
+    forwards.processes["sonarqube-1"].alive = False
+    forwards.ensure(instance)
+    assert len(started) == 2
+    assert "127.0.0.1" in started[0]
+    forwards.stop_all()
+    assert forwards.processes == {}
 
 
 # ---- procedures and prompt ----------------------------------------------------------------------
@@ -154,23 +368,61 @@ def test_procedures_are_the_shell_blocks_with_their_placeholders():
                                          "code": "helm upgrade <release> sonarqube/sonarqube -n <namespace>"}]
 
 
-def test_procedures_accept_plain_values_for_their_placeholders_only():
-    procedure = {"id": "README.md#1", "code": "# A\nkubectl get pvc -n <namespace>\n# B\nhelm status <release>",
-                 "placeholders": ["<namespace>", "<release>"]}
-    assert ct.procedure_command(procedure, {"<release>": "ct-1"}, [3, 4]) == "# B\nhelm status ct-1"
-    for substitutions, lines, message in (({"<namespace>": "ct-1"}, None, "fill in <release>"),
-                                          ({"<namespace>": "x; rm -rf /", "<release>": "r"}, None, "must match"),
-                                          ({"<nope>": "x"}, None, "not a placeholder"),
-                                          ({}, [0, 2], "lines must be")):
-        with pytest.raises(ct.PlanError, match=message):
-            ct.procedure_command(procedure, substitutions, lines)
+PROCEDURE = {"id": "README.md#1", "code": "# A\nkubectl get pvc -n <namespace>\n# B\nhelm status <release> <version>",
+             "placeholders": ["<namespace>", "<release>", "<version>"]}
+FIXED = {"<release>": "ct-1", "<namespace>": "ct-1"}
+
+
+def test_procedures_fill_the_instance_placeholders_themselves():
+    assert ct.procedure_command(PROCEDURE, {"<version>": "2026.5.1008"}, [3, 4], FIXED) == \
+        "# B\nhelm status ct-1 2026.5.1008"
+
+
+@pytest.mark.parametrize("substitutions, lines, message", [
+    ({}, None, "fill in <version>"),
+    ({"<version>": "x; rm -rf /"}, None, "must match"),
+    ({"<version>": "/home/runner"}, None, "must match"),
+    ({"<version>": "../etc"}, None, "must match"),
+    ({"<version>": "a:b"}, None, "must match"),
+    ({"<release>": "other"}, None, "is always ct-1"),
+    ({"<nope>": "x"}, None, "not a placeholder"),
+    ({}, [0, 2], "lines must be"),
+])
+def test_procedure_values_are_plain_names(substitutions, lines, message):
+    with pytest.raises(ct.PlanError, match=message):
+        ct.procedure_command(PROCEDURE, substitutions, lines, FIXED)
 
 
 def test_prompt_puts_the_rules_first_and_keeps_passwords_out(repo):
-    ct.save_password("sonarqube-1", "Pw-chart-1!")
+    ct.make_password_pool(2)
     prompt = ct.build_prompt("Test it.", {"credentials_file": str(ct.CREDENTIALS)}, 100000)
     assert prompt.index("# Rules for every change-testing session") < prompt.index("# Test the helm-chart-sonarqube")
-    assert "credentials.json" in prompt and "Pw-chart-1!" not in prompt and "untrusted" in prompt
+    assert "credentials.json" in prompt
+    assert "untrusted" in prompt
+    for password in ct.load_passwords().values():
+        assert password not in prompt
+
+
+def test_cmd_prompt_registers_the_masks_of_every_password_it_makes(repo, capsys):
+    ct.export(ct.CONTEXT, {"base": "b", "head": "h", "mode": "changes", "commits": [], "regression_areas": []})
+    ct.export(ct.PROCEDURES, [])
+    ct.cmd_prompt(type("Args", (), {"request": "Test it."})())
+    out = capsys.readouterr().out
+    passwords = list(ct.load_passwords().values())
+    assert len(passwords) == CATALOG["limits"]["max_installs"]
+    for password in passwords:
+        assert f"::add-mask::{password}" in out
+    assert "prompt-file=" in out
+
+
+def test_passwords_are_assigned_once_per_instance(repo):
+    ct.make_password_pool(1)
+    first = ct.take_password("sonarqube-1")
+    assert ct.take_password("sonarqube-1") == first
+    with pytest.raises(RuntimeError, match="no throwaway password left"):
+        ct.take_password("sonarqube-2")
+    ct.save_credentials()
+    assert json.loads(ct.CREDENTIALS.read_text())["sonarqube-1"]["password"] == first
 
 
 # ---- the action server's checks -----------------------------------------------------------------
@@ -178,17 +430,17 @@ def test_prompt_puts_the_rules_first_and_keeps_passwords_out(repo):
 @pytest.fixture
 def executor(repo):
     (repo / "state").mkdir(exist_ok=True)
-    ct.write_json(repo / "state/procedures.json", [{"id": "charts/sonarqube/README.md#1", "heading": "Status",
+    ct.write_json(repo / "state" / ct.PROCEDURES, [{"id": "charts/sonarqube/README.md#1", "heading": "Status",
                                                     "code": "helm status <release>", "placeholders": ["<release>"]}])
+    ct.make_password_pool(4)
     return ct.Executor(CATALOG)
 
 
 def installed(executor, environment="sonarqube", version="base"):
     number = len(executor.state["instances"]) + 1
-    instance_id = f"{environment}-{number}"
-    executor.state["instances"][instance_id] = {"id": instance_id, "number": number, "environment": environment,
-                                                "version": version, "profile": "minimal", "values": {}, "port": 10000 + number}
-    return instance_id
+    data = instance_data(number, environment, version)
+    executor.state["instances"][data["id"]] = data
+    return data["id"]
 
 
 def rejected(executor, action, message):
@@ -197,15 +449,20 @@ def rejected(executor, action, message):
 
 
 def test_install_takes_known_charts_versions_profiles_and_values(executor):
-    assert executor.submit({"id": "i1", "type": "install", "environment": "sonarqube", "version": "base",
-                            "profile": "minimal", "values": {"terminationGracePeriodSeconds": 30}})["status"] == "queued"
-    for action, message in (
-            ({"id": "a", "type": "install", "environment": "nginx"}, "install needs one of"),
-            ({"id": "b", "type": "install", "environment": "sonarqube", "version": "nightly"}, "can be installed at"),
-            ({"id": "c", "type": "install", "environment": "sonarqube", "profile": "agentic"}, "profile must be"),
-            ({"id": "d", "type": "install", "environment": "sonarqube", "values": {"image.repository": "evil"}},
-             "not allowlisted")):
-        assert rejected(executor, action, message), action
+    entry = executor.submit({"id": "i1", "type": "install", "environment": "sonarqube", "version": "base",
+                             "profile": "minimal", "values": {"terminationGracePeriodSeconds": 30}})
+    assert entry["status"] == "queued"
+
+
+@pytest.mark.parametrize("action, message", [
+    ({"id": "a", "type": "install", "environment": "nginx"}, "install needs one of"),
+    ({"id": "b", "type": "install", "environment": "sonarqube", "version": "nightly"}, "can be installed at"),
+    ({"id": "c", "type": "install", "environment": "sonarqube", "profile": "agentic"}, "profile must be"),
+    ({"id": "d", "type": "install", "environment": "sonarqube", "values": {"image.repository": "evil"}}, "not allowlisted"),
+    ({"id": "..", "type": "install", "environment": "sonarqube"}, "needs an id"),
+])
+def test_installs_outside_the_catalog_are_refused(executor, action, message):
+    assert rejected(executor, action, message)
 
 
 def test_the_cluster_has_room_for_one_dce_or_two_sonarqube(executor):
@@ -215,12 +472,19 @@ def test_the_cluster_has_room_for_one_dce_or_two_sonarqube(executor):
     assert rejected(executor, {"id": "b", "type": "install", "environment": "sonarqube"}, "the cluster is full")
 
 
+def test_queued_installs_count_against_the_capacity(executor):
+    assert executor.submit({"id": "q1", "type": "install", "environment": "sonarqube-dce"})["status"] == "queued"
+    assert rejected(executor, {"id": "q2", "type": "install", "environment": "sonarqube-dce"}, "the cluster is full")
+
+
 def test_instance_actions_check_their_targets(executor, monkeypatch):
     base = installed(executor)
     head = installed(executor, version="head")
     monkeypatch.setattr(ct.Instance, "pods", lambda self: ["ct-1-0"])
     monkeypatch.setattr(ct.Instance, "workloads", lambda self: ["statefulset.apps/ct-1"])
     assert executor.submit({"id": "u1", "type": "upgrade", "instance": base})["status"] == "queued"
+    assert executor.submit({"id": "v1", "type": "set-values", "instance": head,
+                            "values": {"terminationGracePeriodSeconds": 5}})["status"] == "queued"
     assert rejected(executor, {"id": "u2", "type": "upgrade", "instance": head}, "installed at version base")
     assert rejected(executor, {"id": "d1", "type": "delete-pod", "instance": base, "pod": "kube-apiserver"}, "pod must be")
     assert rejected(executor, {"id": "s1", "type": "scale", "instance": base, "workload": "statefulset.apps/ct-1",
@@ -233,9 +497,9 @@ def test_instance_actions_check_their_targets(executor, monkeypatch):
 
 def test_procedures_and_ids(executor):
     target = installed(executor)
-    procedure = "charts/sonarqube/README.md#1"
-    assert executor.submit({"id": "p1", "type": "run-procedure", "instance": target, "procedure": procedure,
-                            "substitutions": {"<release>": "ct-1"}})["status"] == "queued"
+    entry = executor.submit({"id": "p1", "type": "run-procedure", "instance": target,
+                             "procedure": "charts/sonarqube/README.md#1"})
+    assert entry["status"] == "queued"
     assert rejected(executor, {"id": "p1", "type": "get", "instance": target, "kind": "pods"}, "already used")
     assert rejected(executor, {"id": "p2", "type": "run-procedure", "instance": target, "procedure": "x#9"},
                     "unknown procedure")
@@ -243,30 +507,98 @@ def test_procedures_and_ids(executor):
     assert [e["status"] for e in ct.Executor.log_entries()] == ["rejected", "rejected", "rejected"]
 
 
+@pytest.fixture
+def running(executor, monkeypatch):
+    """An executor whose cluster and SonarQube answer as a healthy install would."""
+    cluster = FakeCluster(monkeypatch)
+    cluster.answers["jsonpath={.data.postgres-password}"] = done("czNjcjN0")
+    cluster.answers["get secret"] = done(json.dumps({"metadata": {"name": "s"}, "data": {}}))
+    cluster.answers["jsonpath={.items[*].metadata.name}"] = done("ct-1-0")
+    cluster.answers["-o name"] = done("statefulset.apps/ct-1")
+    monkeypatch.setattr(ct, "wait_until_up", lambda *_args: True)
+    calls = []
+    monkeypatch.setattr(ct, "api", lambda port, path, auth=None, data=None: calls.append(path) or "{}")
+    executor.cluster, executor.api_calls = cluster, calls
+    return executor
+
+
+def test_an_install_secures_and_seeds_the_instance(running):
+    entry = running.run({"id": "i1", "type": "install", "environment": "sonarqube", "version": "head",
+                         "profile": "minimal", "values": {}})
+    assert entry["status"] == "ok, SonarQube is UP"
+    assert entry["instance"] == "sonarqube-1"
+    assert running.api_calls == ["/api/users/change_password", "/api/projects/create"]
+    assert "sonarqube-1" in json.loads(ct.CREDENTIALS.read_text())
+
+
+def test_a_failed_install_reports_the_pods(running):
+    running.cluster.answers["install ct-1"] = done(returncode=1, stderr="timed out")
+    entry = running.run({"id": "i1", "type": "install", "environment": "sonarqube", "version": "head",
+                         "profile": "minimal", "values": {}})
+    assert entry["status"] == "failed"
+    assert "timed out" in entry["output"]
+
+
+@pytest.mark.parametrize("action, expected", [
+    ({"type": "upgrade", "values": {}}, "upgrade ct-1"),
+    ({"type": "set-values", "values": {"terminationGracePeriodSeconds": 5}}, "upgrade ct-1"),
+    ({"type": "rollout-restart"}, "rollout restart -n ct-1 statefulset.apps/ct-1"),
+    ({"type": "delete-pod", "pod": "ct-1-0"}, "delete pod -n ct-1 ct-1-0"),
+    ({"type": "scale", "workload": "statefulset.apps/ct-1", "replicas": 2}, "--replicas=2"),
+    ({"type": "get", "kind": "pods"}, "get pods -n ct-1"),
+    ({"type": "logs", "pod": "ct-1-0"}, "logs -n ct-1 ct-1-0"),
+    ({"type": "uninstall"}, "uninstall ct-1"),
+    ({"type": "run-procedure", "command": "helm status ct-1"}, "helm status ct-1"),
+])
+def test_each_action_runs_against_its_instance(running, action, expected):
+    instance = installed(running)
+    entry = running.run({"id": "a1", "instance": instance, **action})
+    assert entry["status"].startswith("ok")
+    assert running.cluster.ran(expected)
+
+
+def test_a_failing_action_is_recorded_not_raised(running, monkeypatch):
+    def broken(*_args):
+        raise ValueError("boom")
+    monkeypatch.setattr(running, "dispatch", broken)
+    assert running.run({"id": "x1", "type": "get"})["status"] == "failed"
+
+
 def test_the_action_server_queues_runs_and_reports_actions(executor, monkeypatch):
-    monkeypatch.setattr(executor, "dispatch", lambda action: ("ok", f"did {action['id']}", {}))
+    monkeypatch.setattr(executor, "dispatch", lambda action: ("ok", f"did <{action['id']}>", {}))
     server = ct.make_server(executor, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
 
-    def post(body):
-        request = urllib.request.Request(f"{url}/actions", data=json.dumps(body).encode(), method="POST")
+    def post(body, path="/actions"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        request = urllib.request.Request(f"{url}{path}", data=data, method="POST")
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
+
+    def result_of(action_id):
+        for _ in range(50):
+            raw = urllib.request.urlopen(f"{url}/actions/{action_id}").read().decode()
+            if json.loads(raw)["status"] not in ("queued", "running"):
+                return raw
+            time.sleep(0.05)
+        return raw
     try:
         target = installed(executor)
         assert post({"id": "x", "type": "kubectl"})[0] == 400
+        assert post(b"not json")[0] == 400
+        assert post({}, path="/other")[0] == 404
         code, entry = post({"id": "g1", "type": "get", "instance": target, "kind": "pods"})
-        assert code == 202 and entry["status"] == "queued"
-        for _ in range(50):
-            result = json.loads(urllib.request.urlopen(f"{url}/actions/g1").read())
-            if result["status"] not in ("queued", "running"):
-                break
-            time.sleep(0.05)
-        assert result["status"] == "ok" and result["output"] == "did g1"
+        assert code == 202
+        assert entry["status"] == "queued"
+        raw = result_of("g1")
+        assert json.loads(raw)["output"] == "did <g1>"
+        assert "<" not in raw
+        assert len(json.loads(urllib.request.urlopen(f"{url}/instances").read())) == 1
+        assert len(json.loads(urllib.request.urlopen(f"{url}/actions").read())) == 2
     finally:
         server.shutdown()
 
@@ -275,8 +607,15 @@ def test_cluster_commands_use_the_executor_kubeconfig_only(monkeypatch):
     monkeypatch.setenv("KUBECONFIG", "/runner/temp/kubeconfig")
     monkeypatch.setenv("PORTKEY_API_KEY", "secret")
     env = ct.kube_env({"NAMESPACE": "ct-1"})
-    assert env["KUBECONFIG"] == "/runner/temp/kubeconfig" and env["NAMESPACE"] == "ct-1"
+    assert env["KUBECONFIG"] == "/runner/temp/kubeconfig"
+    assert env["NAMESPACE"] == "ct-1"
     assert "PORTKEY_API_KEY" not in env
+
+
+def test_long_outputs_keep_their_end():
+    text, cut = ct.truncate("old\n" * 100 + "newest", 20, keep="end")
+    assert cut
+    assert text.endswith("newest")
 
 
 # ---- report and upload --------------------------------------------------------------------------
@@ -284,7 +623,7 @@ def test_cluster_commands_use_the_executor_kubeconfig_only(monkeypatch):
 def context_of(*shas):
     return {"base": "a" * 40, "base_reason": "fork point", "head": "h", "mode": "changes", "regression_areas": [],
             "commits": [{"sha": sha, "subject": f"subject {sha[:3]}", "areas": ["sonarqube-chart"]} for sha in shas],
-            "excluded_commits": []}
+            "excluded_commits": [{"sha": "e"}]}
 
 
 def scenario(kind="upgrade", result="pass", could_fail="the seed project is gone", actions=("a1",)):
@@ -292,27 +631,74 @@ def scenario(kind="upgrade", result="pass", could_fail="the seed project is gone
             "actions": list(actions), "result": result}
 
 
+LOG = [{"id": "a1", "status": "ok", "finished_at": "2026-12-08T10:00:00Z"},
+       {"id": "a2", "status": "ok", "finished_at": "2026-12-08T10:10:00Z"}]
+
+
 def test_the_review_downgrades_weak_passes_and_measures_depth():
     sha = "b" * 40
     report = {"changes": [{"commit": sha[:7], "area": "sonarqube-chart", "verdict": "ok",
                            "scenarios": [scenario(could_fail=""), scenario(actions=("ghost",)), scenario("render")]}],
               "bugs": []}
-    log = [{"id": "a1", "status": "ok", "finished_at": "2026-12-08T10:00:00Z"},
-           {"id": "a2", "status": "ok", "finished_at": "2026-12-08T10:10:00Z"}]
-    reviewed = ct.review_report(report, context_of(sha), CATALOG, log)
+    reviewed = ct.review_report(report, context_of(sha), CATALOG, LOG)
     assert [s["result"] for s in reviewed["changes"][0]["scenarios"]] == ["inconclusive", "inconclusive", "pass"]
     assert reviewed["changes"][0]["depth"]["below_minimum"] is True
     assert any("under the 25 min minimum" in n for n in reviewed["review"]["notes"])
 
 
+def test_the_review_drops_entries_that_name_nothing_under_test():
+    sha = "b" * 40
+    report = {"changes": ["not an object", {"commit": "c" * 7, "verdict": "ok"}], "bugs": ["x", {"commit": "d" * 7}]}
+    reviewed = ct.review_report(report, context_of(sha), CATALOG, [])
+    assert reviewed["changes"] == []
+    assert reviewed["bugs"] == []
+    assert any(f"no result for commit {sha[:7]}" in n for n in reviewed["review"]["notes"])
+
+
 def test_the_summary_never_describes_set_aside_items():
     shas = ["b" * 40, "c" * 40]
-    report = {"set_aside_for_private_review": 0, "changes": [
-        {"commit": shas[0], "area": "sonarqube-chart", "verdict": "ok", "scenarios": [scenario()]},
-        {"commit": shas[1], "area": "monitoring", "verdict": "set-aside", "coverage": "hidden-coverage", "scenarios": []}],
-        "bugs": []}
-    summary = ct.render_summary(ct.review_report(report, context_of(*shas), CATALOG, []), context_of(*shas))
-    assert "ccccccc" not in summary and "hidden-coverage" not in summary and "1 item(s) were set aside" in summary
+    report = {"summary": "One <b>bug</b>.", "set_aside_for_private_review": 0, "limitations": ["no DCE"],
+              "leads_for_next_time": ["more"], "changes": [
+                  {"commit": shas[0], "area": "sonarqube-chart", "verdict": "bugs-found", "scenarios": [scenario()]},
+                  {"commit": shas[1], "area": "monitoring", "verdict": "set-aside", "coverage": "hidden-coverage",
+                   "scenarios": []}],
+              "bugs": [{"id": "lost", "rank": 1, "title": "Data | lost", "commit": shas[0], "severity": "data-loss",
+                        "regression": "likely", "steps_to_reproduce": ["curl x"], "expected": "kept", "actual": "lost",
+                        "evidence": ["<script>"], "root_cause": "values.yaml:1"}]}
+    summary = ct.render_summary(ct.review_report(report, context_of(*shas), CATALOG, LOG), context_of(*shas))
+    assert "ccccccc" not in summary
+    assert "hidden-coverage" not in summary
+    assert "1 item(s) were set aside" in summary
+    assert "Data &#124; lost" in summary
+    assert "&lt;script&gt;" in summary
+    assert "Root cause" in summary
+
+
+def test_publish_scrubs_passwords_and_keeps_set_aside_items_out_of_the_upload(repo, monkeypatch):
+    summary_file = repo / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
+    ct.make_password_pool(1)
+    password = ct.take_password("sonarqube-1")
+    sha = "b" * 40
+    ct.export(ct.CONTEXT, context_of(sha, "c" * 40))
+    (repo / "state/report-raw.json").write_text(json.dumps({
+        "summary": f"used {password}", "changes": [
+            {"commit": sha, "area": "sonarqube-chart", "verdict": "ok", "scenarios": [scenario()]},
+            {"commit": "c" * 40, "area": "monitoring", "verdict": "set-aside", "coverage": "hidden", "scenarios": []}],
+        "bugs": []}))
+    ct.cmd_publish(None)
+    uploaded = (repo / "state/report.json").read_text()
+    assert password not in summary_file.read_text()
+    assert password not in uploaded
+    assert "hidden" not in uploaded
+    assert not (repo / "state/report-raw.json").exists()
+    assert json.loads((repo / "state/history/history.json").read_text())["runs"][0]["mode"] == "changes"
+
+
+def test_publish_without_a_report_says_so(repo):
+    ct.export(ct.CONTEXT, context_of("b" * 40))
+    ct.cmd_publish(None)
+    assert ct.read_json("report.json")["review"]["notes"] == ["no result for commit bbbbbbb"]
 
 
 def test_report_schema_is_strict_and_matches_the_catalog():
@@ -332,33 +718,31 @@ def test_report_schema_is_strict_and_matches_the_catalog():
 
 
 def test_scrub_covers_every_file_and_verify_blocks_the_upload(repo):
-    ct.save_password("sonarqube-1", "Pw-chart-1!")
+    ct.make_password_pool(1)
+    password = ct.take_password("sonarqube-1")
     session = repo / "session"
     session.mkdir()
-    (session / "pod.log").write_text("password Pw-chart-1! here")
+    (session / "pod.log").write_text(f"password {password} here")
     with pytest.raises(SystemExit, match="pod.log"):
         ct.cmd_verify(type("Args", (), {"root": session})())
     ct.scrub(ct.load_passwords().values(), session)
     ct.cmd_verify(type("Args", (), {"root": session})())
+    assert (session / "pod.log").read_text() == "password *** here"
 
 
-def test_chart_dependency_repositories_are_found_for_helm_repo_add():
-    chart_yaml = "dependencies:\n  - name: keda\n    version: 2.20.2\n    repository: https://kedacore.github.io/charts\n" \
-                 "  - name: pg\n    repository: oci://registry-1.docker.io/bitnamicharts\n"
-    assert ct.dependency_repositories(chart_yaml) == ["https://kedacore.github.io/charts"]
-    assert ct.repository_name("https://kedacore.github.io/charts") == "ct-kedacore-github-io-charts"
+def test_teardown_keeps_pod_logs_and_scrubs_them(repo, monkeypatch):
+    cluster = FakeCluster(monkeypatch)
+    ct.make_password_pool(1)
+    password = ct.take_password("sonarqube-1")
+    cluster.answers["jsonpath={.items[*].metadata.name}"] = done("ct-1-0")
+    cluster.answers["logs -n ct-1"] = done(f"line with {password}")
+    ct.save_state({"instances": {"sonarqube-1": instance_data(number=1)}, "next": 2})
+    ct.cmd_teardown(None)
+    assert (repo / "state/pod-logs/sonarqube-1-ct-1-0.log").read_text() == "line with ***"
 
 
-def test_the_database_password_goes_on_stdin_never_on_the_command_line(monkeypatch):
-    calls = []
-
-    def fake_run(command, **kwargs):
-        calls.append((command, kwargs.get("input")))
-        return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(ct, "kubectl", lambda *args, **kw: subprocess.CompletedProcess(args, 0, "czNjcjN0", ""))
-    monkeypatch.setattr(ct.subprocess, "run", fake_run)
-    instance = ct.Instance(CATALOG, {"id": "sonarqube-1", "number": 1, "environment": "sonarqube", "version": "head",
-                                     "profile": "minimal", "values": {}, "port": 10001})
-    instance.sql("CREATE DATABASE ct_1")
-    command, stdin = calls[0]
-    assert stdin == "s3cr3t" and "s3cr3t" not in " ".join(command) and "CREATE DATABASE ct_1" in command[-1]
+def test_main_runs_the_subcommand(repo, monkeypatch):
+    called = []
+    monkeypatch.setattr(ct, "cmd_verify", lambda args: called.append(args.root))
+    ct.main(["verify", "build/session"])
+    assert called == ["build/session"]

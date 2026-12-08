@@ -50,12 +50,18 @@ ACTIONS_LOG = TRUSTED / "actions.jsonl"
 # outside CT_STATE_DIR (which is uploaded); the agent reads its own copy in the workspace, never uploaded.
 SECRETS = Path(os.environ.get("CT_SECRETS_FILE", str(TRUSTED.parent / "change-testing-secrets.json")))
 CREDENTIALS = WORK / "credentials.json"
+CONTEXT, HISTORY, PROCEDURES = "context.json", "history.json", "procedures.json"
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
+REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$")
+GLOB = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.*?\[\]_-]{0,99}$")
+# Security fixes are kept out of a public run by their commit message (the SSF rule), not by the catalog.
+SECURITY_FIX = re.compile(r"\bSSF-\d{1,8}\b")
 ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 NAME = re.compile(r"^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$")
-SUBSTITUTION = re.compile(r"^[A-Za-z0-9._:/=-]{1,100}$")
+# Placeholder values are plain names (volumes, releases, versions): no path, no ':', so no host mount.
+SUBSTITUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\.[A-Za-z0-9_-]{1,50}){0,5}$")
 PLACEHOLDER = re.compile(r"<[a-z][a-z0-9-]*>")
-QUANTITY = re.compile(r"^[0-9]+(\.[0-9]+)?(m|Mi|Gi|M|G|Ki|k)?$")
+QUANTITY = re.compile(r"^\d{1,6}(\.\d{1,3})?(m|Mi|Gi|M|G|Ki|k)?$")
 TICKET = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 LOG_SIGNAL = re.compile(r"\b(ERROR|WARN)\b")
 NEUTRAL_REASON = "out of scope for this workflow"
@@ -73,6 +79,22 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def safe_ref(ref):
+    """A commit, tag or branch name as git options can never read it."""
+    if not isinstance(ref, str) or not REF.match(ref) or ".." in ref:
+        raise SystemExit(f"not a git ref: {ref!r}")
+    return ref
+
+
+def repo_file(path):
+    """A path from the catalog, which must stay inside the repository."""
+    root = Path.cwd().resolve()
+    resolved = (root / path).resolve()
+    if root not in resolved.parents:
+        raise SystemExit(f"{path} is outside the repository")
+    return resolved
+
+
 def set_output(name, value):
     path = os.environ.get("GITHUB_OUTPUT")
     if path:
@@ -82,10 +104,12 @@ def set_output(name, value):
         print(f"{name}={value}")
 
 
-def truncate(text, limit):
+def truncate(text, limit, keep="start"):
     data = text.encode()
     if len(data) <= limit:
         return text, False
+    if keep == "end":
+        return "[truncated]\n" + data[-limit:].decode(errors="ignore"), True
     return data[:limit].decode(errors="ignore") + "\n[truncated]", True
 
 
@@ -116,10 +140,12 @@ def pathspec(catalog):
     return ["--", "."] + [f":(exclude){p}" for p in catalog["excluded_paths"]]
 
 
-def newest_release(catalog, head):
+def newest_release(catalog):
     """The newest chart release tag, on any branch."""
+    if not GLOB.match(catalog["release_tag_glob"]):
+        raise SystemExit("release_tag_glob must be a plain tag pattern")
     # Newest first; the version breaks ties between tags created in the same second.
-    for tag in git("tag", "--list", catalog["release_tag_glob"], "--sort=-v:refname", "--sort=-creatordate").split():
+    for tag in git("tag", "--sort=-v:refname", "--sort=-creatordate", "--list", catalog["release_tag_glob"]).split():
         return tag
     return None
 
@@ -127,9 +153,9 @@ def newest_release(catalog, head):
 def resolve_base(catalog, head):
     """The start of the development cycle: where head forked from the newest release, then the last tag
     reachable from head, then 30 days ago. Returns (base, reason, release users upgrade from)."""
-    release = newest_release(catalog, head)
+    release = newest_release(catalog)
     if release:
-        fork = git("merge-base", head, release).strip()
+        fork = git("merge-base", safe_ref(head), safe_ref(release)).strip()
         if fork:
             return fork, f"fork point of {release}", release
     try:
@@ -177,7 +203,7 @@ def public_ticket(key, catalog, fetch=None):
     url = f"{catalog['jira_url']}/rest/api/3/issue/{key}?fields=summary,description,issuetype"
     try:
         data = json.loads((fetch or http_get)(url))
-    except (urllib.error.URLError, OSError, ValueError):
+    except (OSError, ValueError):
         return None
     fields = data.get("fields") or {}
     description, _ = truncate(adf_text(fields.get("description")).strip(), catalog["limits"]["max_ticket_bytes"])
@@ -186,14 +212,15 @@ def public_ticket(key, catalog, fetch=None):
 
 
 def is_out_of_scope(sha, message, catalog):
-    return sha in catalog["excluded_commits"] or any(re.search(p, message) for p in catalog["excluded_message_patterns"])
+    return sha in catalog["excluded_commits"] or SECURITY_FIX.search(message) is not None
 
 
 def collect(catalog, base, head, fetch=None):
     """The commits of base..head that touch more than the excluded paths, with their diffs, areas and tickets."""
     limits = catalog["limits"]
-    all_commits = git("rev-list", "--no-merges", "--reverse", f"{base}..{head}").split()
-    in_scope = set(git("rev-list", "--no-merges", f"{base}..{head}", *pathspec(catalog)).split())
+    span = f"{safe_ref(base)}..{safe_ref(head)}"
+    all_commits = git("rev-list", "--no-merges", "--reverse", span).split()
+    in_scope = set(git("rev-list", "--no-merges", span, *pathspec(catalog)).split())
     commits, excluded = [], []
     for sha in all_commits:
         subject = git("log", "-1", "--format=%s", sha).strip()
@@ -233,25 +260,47 @@ def pick_regression_areas(catalog, history, count):
     return sorted(testable, key=lambda name: (last.get(name, ""), name))[:count]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def github_api(repository, token, path):
+    request = urllib.request.Request(f"https://api.github.com/repos/{repository}{path}",
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read())
+
+
+def download_artifact(repository, token, artifact_id):
+    """GitHub answers with a redirect to a pre-signed blob URL: follow it without the token, which urllib
+    would otherwise forward (and the blob store then rejects)."""
+    request = urllib.request.Request(f"https://api.github.com/repos/{repository}/actions/artifacts/{artifact_id}/zip",
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+            return response.read()
+    except urllib.error.HTTPError as redirect:
+        if redirect.code not in (301, 302, 303, 307, 308):
+            raise
+        location = redirect.headers["Location"]
+    with urllib.request.urlopen(location, timeout=60) as response:
+        return response.read()
+
+
 def load_history(repository, token, fetch_zip=None):
     """The history artifact of the last run that saved one; empty when there is none or it cannot be read."""
     if not repository or not token:
         return {"runs": []}
     try:
-        def gh(path, binary=False):
-            request = urllib.request.Request(f"https://api.github.com/repos/{repository}{path}",
-                                             headers={"Authorization": f"Bearer {token}",
-                                                      "Accept": "application/vnd.github+json"})
-            with urllib.request.urlopen(request, timeout=30) as response:
-                return response.read() if binary else json.loads(response.read())
-        artifacts = [a for a in gh("/actions/artifacts?name=change-testing-history&per_page=5")["artifacts"]
-                     if not a.get("expired")]
+        artifacts = [a for a in github_api(repository, token, "/actions/artifacts?name=change-testing-history&per_page=5")
+                     ["artifacts"] if not a.get("expired")]
         if not artifacts:
             return {"runs": []}
-        archive = (fetch_zip or (lambda a: gh(f"/actions/artifacts/{a['id']}/zip", binary=True)))(artifacts[0])
+        archive = (fetch_zip or (lambda a: download_artifact(repository, token, a["id"])))(artifacts[0])
         with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
-            return json.loads(zipped.read("history.json"))
-    except (urllib.error.URLError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+            return json.loads(zipped.read(HISTORY))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"::warning::no history loaded: {error}")
         return {"runs": []}
 
@@ -259,10 +308,10 @@ def load_history(repository, token, fetch_zip=None):
 def cmd_collect(args):
     catalog = load_catalog()
     if args.base:
-        base, reason, release = args.base, "set by the run", newest_release(catalog, args.head)
+        base, reason, release = safe_ref(args.base), "set by the run", newest_release(catalog)
     else:
         base, reason, release = resolve_base(catalog, args.head)
-    context = collect(catalog, base, args.head)
+    context = collect(catalog, base, safe_ref(args.head))
     history = load_history(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN", ""))
     context.update({
         "base_reason": reason, "release": release,
@@ -271,8 +320,8 @@ def cmd_collect(args):
             catalog, history, catalog["depth"]["regression_areas_per_run"]),
         "previously_reported_bugs": [bug for run in history.get("runs", []) for bug in run.get("bugs", [])],
     })
-    write_json(TRUSTED / "history.json", history)
-    export("context.json", context)
+    write_json(TRUSTED / HISTORY, history)
+    export(CONTEXT, context)
     set_output("base", base)
     set_output("head", context["head"])
     set_output("release", release or "")
@@ -337,15 +386,16 @@ def cmd_snapshot(args):
         for name, profile in profiles.items():
             directory = TRUSTED / "profiles" / chart
             directory.mkdir(parents=True, exist_ok=True)
-            (directory / f"{name}.yaml").write_text(Path(profile["file"]).read_text() if profile.get("file") else "{}\n")
+            (directory / f"{name}.yaml").write_text(repo_file(profile["file"]).read_text() if profile.get("file") else "{}\n")
             (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
     procedures = []
     for doc in catalog["documented_procedures"]:
-        if Path(doc).exists():
-            for index, block in enumerate(code_blocks(Path(doc).read_text()), start=1):
+        source = repo_file(doc)
+        if source.exists():
+            for index, block in enumerate(code_blocks(source.read_text()), start=1):
                 procedures.append({"id": f"{doc}#{index}", **block,
                                    "placeholders": sorted(set(PLACEHOLDER.findall(block["code"])))})
-    export("procedures.json", procedures)
+    export(PROCEDURES, procedures)
     (WORK / "out").mkdir(parents=True, exist_ok=True)
 
 
@@ -364,7 +414,7 @@ def build_prompt(request, data, limit):
 
 def cmd_prompt(args):
     catalog = load_catalog()
-    context = read_json("context.json")
+    context = read_json(CONTEXT)
     data = {
         **context,
         "areas": {name: area["description"] for name, area in catalog["areas"].items()},
@@ -375,11 +425,12 @@ def cmd_prompt(args):
         "charts_dir": str(WORK / "charts"),
         "actions": catalog["actions"],
         "action_server": f"http://127.0.0.1:{catalog['action_server_port']}",
-        "procedures": read_json("procedures.json"),
+        "procedures": read_json(PROCEDURES),
         "credentials_file": str(CREDENTIALS),
         "depth": catalog["depth"],
         "scenario_kinds": catalog["scenario_kinds"],
     }
+    make_password_pool(catalog["limits"]["max_installs"])
     export("session.json", data)
     path = TRUSTED / "prompt.md"
     path.write_text(build_prompt(args.request, data, catalog["limits"]["max_prompt_data_bytes"]))
@@ -417,17 +468,41 @@ def api(port, path, auth=None, data=None):
 
 
 def load_passwords():
-    return json.loads(SECRETS.read_text()) if SECRETS.exists() else {}
+    """Every throwaway password of the session, assigned or not."""
+    if not SECRETS.exists():
+        return {}
+    stored = json.loads(SECRETS.read_text())
+    return {**stored.get("assigned", {}), **{f"pool-{n}": p for n, p in enumerate(stored.get("pool", []))}}
 
 
-def save_password(instance, password):
-    passwords = {**load_passwords(), instance: password}
+def make_password_pool(size):
+    """The session's passwords, made before it starts by a step whose output the runner reads, so the
+    ::add-mask:: lines register: the action server's own output goes to a file."""
+    pool = [secrets.token_urlsafe(18) + "Aa1!" for _ in range(size)]
+    for password in pool:
+        print(f"::add-mask::{password}", flush=True)
     SECRETS.parent.mkdir(parents=True, exist_ok=True)
-    SECRETS.write_text(json.dumps(passwords))
+    SECRETS.write_text(json.dumps({"assigned": {}, "pool": pool}))
     SECRETS.chmod(0o600)
-    # The agent user reads this through the workspace's shared group; it is never uploaded.
+
+
+def take_password(instance):
+    stored = json.loads(SECRETS.read_text()) if SECRETS.exists() else {"assigned": {}, "pool": []}
+    if instance in stored["assigned"]:
+        return stored["assigned"][instance]
+    if not stored["pool"]:
+        raise RuntimeError("no throwaway password left for this session")
+    stored["assigned"][instance] = stored["pool"].pop(0)
+    SECRETS.write_text(json.dumps(stored))
+    return stored["assigned"][instance]
+
+
+def save_credentials():
+    """The agent user reads this through the workspace's shared group; it is never uploaded."""
+    stored = json.loads(SECRETS.read_text()) if SECRETS.exists() else {"assigned": {}}
     CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
-    CREDENTIALS.write_text(json.dumps({n: {"login": "admin", "password": p} for n, p in passwords.items()}, indent=2))
+    CREDENTIALS.write_text(json.dumps({n: {"login": "admin", "password": p} for n, p in stored["assigned"].items()},
+                                      indent=2))
 
 
 def load_state():
@@ -578,7 +653,6 @@ class Instance:
     def uninstall(self):
         out = [helm("uninstall", self.release, "-n", self.namespace, "--wait"),
                kubectl("delete", "namespace", self.namespace, "--wait=true", timeout=600)]
-        database = self.catalog["database"]
         out.append(self.sql(f"DROP DATABASE IF EXISTS {self.database}"))
         return "\n".join((r.stdout + r.stderr).strip() for r in out)
 
@@ -608,8 +682,8 @@ class Forwards:
             process.terminate()
 
     def stop_all(self):
-        for instance_id in list(self.processes):
-            self.stop(instance_id)
+        while self.processes:
+            self.stop(next(iter(self.processes)))
 
 
 def wait_until_up(instance, forwards, timeout):
@@ -618,7 +692,7 @@ def wait_until_up(instance, forwards, timeout):
         try:
             if forwards.ensure(instance) and json.loads(api(instance.port, "/api/system/status")).get("status") == "UP":
                 return True
-        except (urllib.error.URLError, OSError, ValueError):
+        except (OSError, ValueError):
             forwards.stop(instance.id)
         time.sleep(5)
     return False
@@ -627,13 +701,12 @@ def wait_until_up(instance, forwards, timeout):
 def secure_and_seed(instance, catalog):
     """A fresh instance gets a throwaway admin password and a seed project, so persistence and upgrade
     checks have data to look for from the start."""
-    if instance.id in load_passwords():
+    if instance.data.get("seed"):
         return
-    password = secrets.token_urlsafe(18) + "Aa1!"
-    print(f"::add-mask::{password}", flush=True)
+    password = take_password(instance.id)
     api(instance.port, "/api/users/change_password", auth="admin:admin",
         data=f"login=admin&previousPassword=admin&password={password}".encode())
-    save_password(instance.id, password)
+    save_credentials()
     seed = catalog["seed"]
     api(instance.port, "/api/projects/create", auth=f"admin:{password}",
         data=f"project={seed['project']}&name={seed['name'].replace(' ', '+')}".encode())
@@ -642,7 +715,7 @@ def secure_and_seed(instance, catalog):
 
 # ---- actions ------------------------------------------------------------------------------------
 
-def procedure_command(procedure, substitutions, lines=None):
+def procedure_command(procedure, substitutions, lines=None, fixed=None):
     """The committed code of a procedure, or the line range of it a user would run (a block can hold
     alternatives), with the placeholders the agent filled in. Values are plain words, so they cannot add
     shell syntax; every placeholder of the selected lines must be filled."""
@@ -656,6 +729,12 @@ def procedure_command(procedure, substitutions, lines=None):
                 or not 1 <= lines[0] <= lines[1] <= len(all_lines)):
             raise PlanError(f"lines must be [first, last] within 1..{len(all_lines)}")
         code = "\n".join(all_lines[lines[0] - 1:lines[1]])
+    # Placeholders naming the instance (its release, namespace or project) are filled by the executor.
+    for key, value in (fixed or {}).items():
+        if substitutions.get(key, value) != value:
+            raise PlanError(f"{key} is always {value} for this instance")
+        code = code.replace(key, value)
+    substitutions = {k: v for k, v in substitutions.items() if k not in (fixed or {})}
     for key, value in substitutions.items():
         if key not in procedure["placeholders"]:
             raise PlanError(f"{key} is not a placeholder of {procedure['id']}")
@@ -674,8 +753,10 @@ class Executor:
     def __init__(self, catalog):
         self.catalog = catalog
         self.state = load_state()
-        self.procedures = {p["id"]: p for p in read_json("procedures.json")} if (TRUSTED / "procedures.json").exists() else {}
+        procedures = TRUSTED / PROCEDURES
+        self.procedures = {p["id"]: p for p in json.loads(procedures.read_text())} if procedures.exists() else {}
         self.seen = {entry["id"] for entry in self.log_entries()}
+        self.pending = {}  # queued installs, counted against the cluster's capacity until they run
         self.lock = threading.Lock()
         self.forwards = Forwards()
 
@@ -696,59 +777,86 @@ class Executor:
             raise PlanError(f"instance {instance_id!r} is not installed; see GET /instances")
         return Instance(self.catalog, data)
 
+    def used_weight(self):
+        running = [i["environment"] for i in self.state["instances"].values() if not i.get("stopped")]
+        return sum(self.catalog["environments"][name]["weight"] for name in [*running, *self.pending.values()])
+
+    # -- checks, one per action kind; each raises PlanError or normalizes the action ---------------
+
     def validate(self, action):
-        """Raises PlanError for an action the executor must not run; normalizes the ones it may."""
-        catalog, limits = self.catalog, self.catalog["limits"]
-        if not isinstance(action, dict) or not ID.match(str(action.get("id", ""))):
+        limits = self.catalog["limits"]
+        if not isinstance(action, dict) or not ID.match(str(action.get("id", ""))) or action["id"] in (".", ".."):
             raise PlanError("every action needs an id of letters, digits, '.', '_' or '-'")
         if action["id"] in self.seen:
             raise PlanError(f"action id {action['id']} was already used")
         if len(self.seen) >= limits["max_actions"]:
             raise PlanError(f"the session is limited to {limits['max_actions']} actions")
         kind = action.get("type")
-        if kind not in catalog["actions"]:
-            raise PlanError(f"unknown action {kind!r}; see {sorted(catalog['actions'])}")
+        if kind not in self.catalog["actions"]:
+            raise PlanError(f"unknown action {kind!r}; see {sorted(self.catalog['actions'])}")
         if kind == "install":
-            name = action.get("environment")
-            env = catalog["environments"].get(name)
-            if env is None:
-                raise PlanError(f"install needs one of {sorted(catalog['environments'])}")
-            version = action.get("version") or "head"
-            if version not in env["versions"]:
-                raise PlanError(f"{name} can be installed at {env['versions']}, not {version!r}")
-            profile = action.get("profile") or next(iter(catalog["profiles"][env["chart"]]))
-            if profile not in catalog["profiles"][env["chart"]]:
-                raise PlanError(f"profile must be one of {sorted(catalog['profiles'][env['chart']])}")
-            action.update(version=version, profile=profile, values=check_values(catalog, env["chart"], action.get("values")))
-            running = [i for i in self.state["instances"].values() if not i.get("stopped")]
-            weight = sum(catalog["environments"][i["environment"]]["weight"] for i in running) + env["weight"]
-            if weight > limits["max_weight"]:
-                raise PlanError("the cluster is full: uninstall an instance first "
-                                f"(capacity {limits['max_weight']}, {name} takes {env['weight']})")
-            return
+            return self.check_install(action)
         instance = self.instance(action.get("instance"))
-        if kind == "upgrade":
-            if instance.data["version"] != "base":
-                raise PlanError("upgrade moves an instance installed at version base to head")
-            action["values"] = check_values(catalog, instance.env["chart"], action.get("values"))
-        elif kind == "set-values":
-            action["values"] = check_values(catalog, instance.env["chart"], action.get("values"))
-        elif kind in ("delete-pod", "logs"):
-            if action.get("pod") not in instance.pods():
-                raise PlanError(f"pod must be one of {instance.pods()}")
-        elif kind == "scale":
-            if action.get("workload") not in instance.workloads():
-                raise PlanError(f"workload must be one of {instance.workloads()}")
-            if not isinstance(action.get("replicas"), int) or not 0 <= action["replicas"] <= limits["max_replicas"]:
-                raise PlanError(f"replicas must be 0..{limits['max_replicas']}")
-        elif kind == "get":
-            if action.get("kind") not in catalog["readable_kinds"]:
-                raise PlanError(f"kind must be one of {catalog['readable_kinds']} (secrets are never shown)")
-        elif kind == "run-procedure":
-            procedure = self.procedures.get(action.get("procedure"))
-            if procedure is None:
-                raise PlanError(f"unknown procedure {action.get('procedure')!r}; see procedures in the data")
-            action["command"] = procedure_command(procedure, action.get("substitutions"), action.get("lines"))
+        check = getattr(self, "check_" + kind.replace("-", "_"), None)
+        if check:
+            check(action, instance)
+
+    def check_install(self, action):
+        catalog = self.catalog
+        name = action.get("environment")
+        env = catalog["environments"].get(name)
+        if env is None:
+            raise PlanError(f"install needs one of {sorted(catalog['environments'])}")
+        version = action.get("version") or "head"
+        if version not in env["versions"]:
+            raise PlanError(f"{name} can be installed at {env['versions']}, not {version!r}")
+        profiles = catalog["profiles"][env["chart"]]
+        profile = action.get("profile") or next(iter(profiles))
+        if profile not in profiles:
+            raise PlanError(f"profile must be one of {sorted(profiles)}")
+        action.update(version=version, profile=profile, values=check_values(catalog, env["chart"], action.get("values")))
+        installs = sum(1 for e in self.log_entries() if e.get("type") == "install" and e.get("status") != "rejected")
+        if installs + len(self.pending) >= catalog["limits"]["max_installs"]:
+            raise PlanError(f"the session is limited to {catalog['limits']['max_installs']} installs")
+        if self.used_weight() + env["weight"] > catalog["limits"]["max_weight"]:
+            raise PlanError("the cluster is full: uninstall an instance first "
+                            f"(capacity {catalog['limits']['max_weight']}, {name} takes {env['weight']})")
+
+    def check_upgrade(self, action, instance):
+        if instance.data["version"] != "base":
+            raise PlanError("upgrade moves an instance installed at version base to head")
+        action["values"] = check_values(self.catalog, instance.env["chart"], action.get("values"))
+
+    def check_set_values(self, action, instance):
+        action["values"] = check_values(self.catalog, instance.env["chart"], action.get("values"))
+
+    def check_delete_pod(self, action, instance):
+        pods = instance.pods()
+        if action.get("pod") not in pods:
+            raise PlanError(f"pod must be one of {pods}")
+
+    check_logs = check_delete_pod
+
+    def check_scale(self, action, instance):
+        workloads = instance.workloads()
+        if action.get("workload") not in workloads:
+            raise PlanError(f"workload must be one of {workloads}")
+        replicas, top = action.get("replicas"), self.catalog["limits"]["max_replicas"]
+        if not isinstance(replicas, int) or isinstance(replicas, bool) or not 0 <= replicas <= top:
+            raise PlanError(f"replicas must be 0..{top}")
+
+    def check_get(self, action, _instance):
+        if action.get("kind") not in self.catalog["readable_kinds"]:
+            raise PlanError(f"kind must be one of {self.catalog['readable_kinds']} (secrets are never shown)")
+
+    def check_run_procedure(self, action, instance):
+        procedure = self.procedures.get(action.get("procedure"))
+        if procedure is None:
+            raise PlanError(f"unknown procedure {action.get('procedure')!r}; see procedures in the data")
+        action["command"] = procedure_command(procedure, action.get("substitutions"), action.get("lines"),
+                                              {"<release>": instance.release, "<namespace>": instance.namespace})
+
+    # -- queue and run ------------------------------------------------------------------------------
 
     def submit(self, action):
         with self.lock:
@@ -761,6 +869,8 @@ class Executor:
                 self.record(entry)
                 return entry
             self.seen.add(action["id"])
+            if action["type"] == "install":
+                self.pending[action["id"]] = action["environment"]
             return {"id": action["id"], "type": action["type"], "requested_at": now(), "status": "queued"}
 
     def run(self, action):
@@ -771,13 +881,23 @@ class Executor:
             status, output, extra = "rejected", str(error), {}
         except Exception as error:  # an action must never take the server down
             status, output, extra = "failed", f"{type(error).__name__}: {error}", {}
+        finally:
+            with self.lock:
+                self.pending.pop(action["id"], None)
         save_state(self.state)
-        text, _ = truncate(output, self.catalog["limits"]["max_output_bytes"])
+        # The newest lines matter most in a log: keep the end when the output is too long.
+        text, _ = truncate(output, self.catalog["limits"]["max_output_bytes"], keep="end")
         entry = {"id": action["id"], "type": action["type"], "purpose": str(action.get("purpose", ""))[:300],
-                 "request": {k: v for k, v in action.items() if k not in ("command",)},
+                 "request": {k: v for k, v in action.items() if k != "command"},
                  "started_at": started, "finished_at": now(), "status": status, "output": text, **extra}
         self.record(entry)
         return entry
+
+    def dispatch(self, action):
+        if action["type"] == "install":
+            return self.run_install(action)
+        instance = self.instance(action["instance"])
+        return getattr(self, "run_" + action["type"].replace("-", "_"))(action, instance)
 
     def settle(self, instance, output):
         up = wait_until_up(instance, self.forwards, self.catalog["limits"]["startup_timeout_seconds"])
@@ -786,69 +906,75 @@ class Executor:
             secure_and_seed(instance, self.catalog)
         return ("ok, SonarQube is UP" if up else "failed, SonarQube is not UP"), output
 
-    def dispatch(self, action):
-        kind, catalog = action["type"], self.catalog
-        if kind == "install":
-            number = self.state["next"]
-            self.state["next"] += 1
-            data = {"id": f"{action['environment']}-{number}", "number": number, "environment": action["environment"],
-                    "version": action["version"], "profile": action["profile"], "values": action["values"],
-                    "port": catalog["first_instance_port"] + number - 1, "installed_at": now()}
-            self.state["instances"][data["id"]] = data
-            instance = Instance(catalog, data)
-            save_state(self.state)
-            prepared = instance.prepare_namespace()
-            result = instance.install_or_upgrade("install")
-            output = prepared + "\n" + result.stdout + result.stderr
-            if result.returncode:
-                return "failed", output + "\n" + instance.objects("pods"), {"instance": data["id"]}
-            status, output = self.settle(instance, output)
-            return status, output, {"instance": data["id"], "url": f"http://127.0.0.1:{data['port']}"}
-        instance = self.instance(action["instance"])
-        if kind in ("upgrade", "set-values"):
-            if kind == "upgrade":
-                instance.data["version"] = "head"
-            instance.data["values"] = {**instance.data["values"], **action["values"]}
-            self.forwards.stop(instance.id)
-            result = instance.install_or_upgrade("upgrade")
-            if result.returncode:
-                return "failed", result.stdout + result.stderr + "\n" + instance.objects("pods"), {}
-            return (*self.settle(instance, result.stdout + result.stderr), {})
-        if kind == "rollout-restart":
-            outputs = []
-            for workload in instance.workloads():
-                outputs.append(kubectl("rollout", "restart", "-n", instance.namespace, workload))
-                outputs.append(kubectl("rollout", "status", "-n", instance.namespace, workload, "--timeout=900s", timeout=960))
-            self.forwards.stop(instance.id)
-            return (*self.settle(instance, "\n".join(r.stdout + r.stderr for r in outputs)), {})
-        if kind == "delete-pod":
-            result = kubectl("delete", "pod", "-n", instance.namespace, action["pod"], "--wait=true")
-            self.forwards.stop(instance.id)
-            return (*self.settle(instance, result.stdout + result.stderr), {})
-        if kind == "scale":
-            result = kubectl("scale", "-n", instance.namespace, action["workload"], f"--replicas={action['replicas']}")
-            return "ok" if result.returncode == 0 else "failed", result.stdout + result.stderr, {}
-        if kind == "get":
-            return "ok", instance.objects(action["kind"], bool(action.get("describe"))), {}
-        if kind == "logs":
-            return "ok", instance.logs(action["pod"]), {}
-        if kind == "uninstall":
-            self.forwards.stop(instance.id)
-            output = instance.uninstall()
-            instance.data["stopped"] = True
-            return "ok", output, {}
-        if kind == "run-procedure":
-            # Committed documentation, taken before the model ran, run with this instance's namespace and release.
-            workdir = TRUSTED / "instances" / instance.id / "procedure"
-            workdir.mkdir(parents=True, exist_ok=True)
-            env = kube_env({"NAMESPACE": instance.namespace, "RELEASE": instance.release,
-                            "HELM_NAMESPACE": instance.namespace})
-            result = run(["bash", "-euo", "pipefail", "-c", action["command"]], env=env, cwd=workdir, timeout=1200)
-            up = wait_until_up(instance, self.forwards, 120)
-            return ("ok" if result.returncode == 0 else f"failed ({result.returncode})",
-                    f"exit code {result.returncode}\n{result.stdout}{result.stderr}\n"
-                    f"SonarQube {'is UP' if up else 'is not UP'} after the procedure", {})
-        raise PlanError(f"unknown action {kind!r}")
+    def run_install(self, action):
+        catalog = self.catalog
+        number = self.state["next"]
+        self.state["next"] += 1
+        data = {"id": f"{action['environment']}-{number}", "number": number, "environment": action["environment"],
+                "version": action["version"], "profile": action["profile"], "values": action["values"],
+                "port": catalog["first_instance_port"] + number - 1, "installed_at": now()}
+        self.state["instances"][data["id"]] = data
+        instance = Instance(catalog, data)
+        save_state(self.state)
+        prepared = instance.prepare_namespace()
+        result = instance.install_or_upgrade("install")
+        output = prepared + "\n" + result.stdout + result.stderr
+        if result.returncode:
+            return "failed", output + "\n" + instance.objects("pods"), {"instance": data["id"]}
+        status, output = self.settle(instance, output)
+        return status, output, {"instance": data["id"], "url": f"http://127.0.0.1:{data['port']}"}
+
+    def run_upgrade(self, action, instance):
+        instance.data["version"] = "head"
+        return self.run_set_values(action, instance)
+
+    def run_set_values(self, action, instance):
+        instance.data["values"] = {**instance.data["values"], **action["values"]}
+        self.forwards.stop(instance.id)
+        result = instance.install_or_upgrade("upgrade")
+        if result.returncode:
+            return "failed", result.stdout + result.stderr + "\n" + instance.objects("pods"), {}
+        return (*self.settle(instance, result.stdout + result.stderr), {})
+
+    def run_rollout_restart(self, _action, instance):
+        outputs = []
+        for workload in instance.workloads():
+            outputs.append(kubectl("rollout", "restart", "-n", instance.namespace, workload))
+            outputs.append(kubectl("rollout", "status", "-n", instance.namespace, workload, "--timeout=900s", timeout=960))
+        self.forwards.stop(instance.id)
+        return (*self.settle(instance, "\n".join(r.stdout + r.stderr for r in outputs)), {})
+
+    def run_delete_pod(self, action, instance):
+        result = kubectl("delete", "pod", "-n", instance.namespace, action["pod"], "--wait=true")
+        self.forwards.stop(instance.id)
+        return (*self.settle(instance, result.stdout + result.stderr), {})
+
+    def run_scale(self, action, instance):
+        result = kubectl("scale", "-n", instance.namespace, action["workload"], f"--replicas={action['replicas']}")
+        return ("ok" if result.returncode == 0 else "failed"), result.stdout + result.stderr, {}
+
+    def run_get(self, action, instance):
+        return "ok", instance.objects(action["kind"], bool(action.get("describe"))), {}
+
+    def run_logs(self, action, instance):
+        return "ok", instance.logs(action["pod"]), {}
+
+    def run_uninstall(self, _action, instance):
+        self.forwards.stop(instance.id)
+        output = instance.uninstall()
+        instance.data["stopped"] = True
+        return "ok", output, {}
+
+    def run_run_procedure(self, action, instance):
+        # Committed documentation, taken before the model ran, run with this instance's namespace and release.
+        workdir = TRUSTED / "instances" / instance.id / "procedure"
+        workdir.mkdir(parents=True, exist_ok=True)
+        env = kube_env({"NAMESPACE": instance.namespace, "RELEASE": instance.release, "HELM_NAMESPACE": instance.namespace})
+        result = run(["bash", "-euo", "pipefail", "-c", action["command"]], env=env, cwd=workdir, timeout=1200)
+        up = wait_until_up(instance, self.forwards, 120)
+        return ("ok" if result.returncode == 0 else f"failed ({result.returncode})",
+                f"exit code {result.returncode}\n{result.stdout}{result.stderr}\n"
+                f"SonarQube {'is UP' if up else 'is not UP'} after the procedure", {})
 
     def instances(self):
         return [dict(data) | {"url": f"http://127.0.0.1:{data['port']}"} for data in self.state["instances"].values()]
@@ -869,18 +995,20 @@ def make_server(executor, port):
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body):
-            data = json.dumps(body, indent=2).encode()
+            # Escape "<", ">" and "&": the body is JSON and is never read as HTML.
+            text = json.dumps(body, indent=2).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+            data = text.encode()
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
-            if self.path == "/instances":
-                return self.reply(200, executor.instances())
-            if self.path == "/actions":
-                return self.reply(200, executor.log_entries())
+            routes = {"/instances": executor.instances, "/actions": executor.log_entries}
+            if self.path in routes:
+                return self.reply(200, routes[self.path]())
             match = re.fullmatch(r"/actions/([A-Za-z0-9._-]{1,64})", self.path)
             if match and match.group(1) in results:
                 return self.reply(200, results[match.group(1)])
@@ -904,7 +1032,8 @@ def make_server(executor, port):
             return self.reply(202, entry)
 
         def log_message(self, *_args):
-            pass
+            # The executor records every action itself; the default access log would only add noise.
+            return None
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
@@ -925,58 +1054,126 @@ def commit_of(ref, context):
     return found[0] if len(found) == 1 else None
 
 
+def review_scenario(scenario, known_actions):
+    """A pass that could not have failed, or that cites actions which never ran, proves nothing."""
+    if scenario.get("result") == "pass" and not str(scenario.get("could_fail_because", "")).strip():
+        scenario["result"] = "inconclusive"
+        scenario["review"] = "no way to fail was given"
+    missing = [a for a in scenario.get("actions", []) if a not in known_actions]
+    if missing:
+        scenario["review"] = f"cites actions that did not run: {', '.join(missing)}"
+        if scenario.get("result") == "pass":
+            scenario["result"] = "inconclusive"
+
+
+def change_depth(change, depth):
+    counted = [s for s in change.get("scenarios", []) if s.get("result") in ("pass", "bug")]
+    kinds = {s.get("kind") for s in counted}
+    shallow = len(counted) < depth["min_scenarios_per_change"] or len(kinds) < depth["min_scenario_kinds_per_change"]
+    return {"scenarios": len(counted), "kinds": sorted(kinds),
+            "below_minimum": change.get("verdict") not in ("not-tested", "set-aside") and shallow}
+
+
+def accepted_change(change, context, notes):
+    """The change entry with its commit resolved, or None when it names nothing under test."""
+    if not isinstance(change, dict):
+        notes.append("a change entry is not an object and was dropped")
+        return None
+    sha = commit_of(change.get("commit", ""), context)
+    if context["mode"] == "changes" and sha is None:
+        notes.append(f"a change entry names an unknown commit {change.get('commit')!r} and was dropped")
+        return None
+    if context["mode"] == "regression" and change.get("area") not in context["regression_areas"]:
+        notes.append(f"a change entry names an area {change.get('area')!r} that was not under test and was dropped")
+        return None
+    change["commit"] = sha or ""
+    change["scenarios"] = [s for s in change.get("scenarios", []) if isinstance(s, dict)]
+    return change
+
+
+def active_minutes(actions):
+    """The session's length, measured from the action log rather than taken from the model."""
+    times = [a.get("finished_at") or a.get("requested_at") for a in actions if a.get("status") != "rejected"]
+    if len(times) < 2:
+        return None
+    first, last = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in (min(times), max(times)))
+    return round((last - first).total_seconds() / 60, 1)
+
+
 def review_report(report, context, catalog, actions):
     """What the executor checks in the model's report before publishing it. Returns the report with the
     checks' notes; never raises for content, so a weak report is published as weak, not dropped."""
     depth, notes = catalog["depth"], []
     known_actions = {a["id"] for a in actions if a.get("status") != "rejected"}
-    changes = []
-    for change in report.get("changes", []):
-        sha = commit_of(change.get("commit", ""), context)
-        if context["mode"] == "changes" and sha is None:
-            notes.append(f"a change entry names an unknown commit {change.get('commit')!r} and was dropped")
-            continue
-        if context["mode"] == "regression" and change.get("area") not in context["regression_areas"]:
-            notes.append(f"a change entry names an area {change.get('area')!r} that was not under test and was dropped")
-            continue
-        change["commit"] = sha or ""
-        for scenario in change.get("scenarios", []):
-            # A pass that could not have failed proves nothing.
-            if scenario.get("result") == "pass" and not str(scenario.get("could_fail_because", "")).strip():
-                scenario["result"] = "inconclusive"
-                scenario["review"] = "no way to fail was given"
-            missing = [a for a in scenario.get("actions", []) if a not in known_actions]
-            if missing:
-                scenario["review"] = f"cites actions that did not run: {', '.join(missing)}"
-                if scenario.get("result") == "pass":
-                    scenario["result"] = "inconclusive"
-        counted = [s for s in change.get("scenarios", []) if s.get("result") in ("pass", "bug")]
-        kinds = {s.get("kind") for s in counted}
-        change["depth"] = {"scenarios": len(counted), "kinds": sorted(kinds),
-                           "below_minimum": change.get("verdict") not in ("not-tested", "set-aside")
-                           and (len(counted) < depth["min_scenarios_per_change"]
-                                or len(kinds) < depth["min_scenario_kinds_per_change"])}
-        changes.append(change)
+    changes = [c for c in (accepted_change(c, context, notes) for c in report.get("changes", [])) if c]
+    for change in changes:
+        for scenario in change["scenarios"]:
+            review_scenario(scenario, known_actions)
+        change["depth"] = change_depth(change, depth)
     expected = {c["sha"] for c in context["commits"]} if context["mode"] == "changes" else set()
     for sha in sorted(expected - {c["commit"] for c in changes}):
         notes.append(f"no result for commit {sha[:7]}")
-    bugs = [b for b in report.get("bugs", []) if context["mode"] == "regression" or commit_of(b.get("commit", ""), context)
-            or not b.get("commit")]
-    bugs.sort(key=lambda b: b.get("rank", 99))
-    times = [a.get("finished_at") or a.get("requested_at") for a in actions if a.get("status") != "rejected"]
-    minutes = None
-    if len(times) >= 2:
-        first, last = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in (min(times), max(times)))
-        minutes = round((last - first).total_seconds() / 60, 1)
+    bugs = [b for b in report.get("bugs", []) if isinstance(b, dict)
+            and (context["mode"] == "regression" or not b.get("commit") or commit_of(b["commit"], context))]
+    bugs.sort(key=lambda b: b.get("rank", 99) if isinstance(b.get("rank"), int) else 99)
+    minutes = active_minutes(actions)
     if minutes is not None and minutes < depth["min_session_minutes"]:
         notes.append(f"the session used the environments for {minutes} min, under the {depth['min_session_minutes']} min minimum")
-    return {**report, "changes": changes, "bugs": bugs, "review": {"notes": notes, "active_minutes": minutes,
-                                                                    "actions": len(actions),
-                                                                    "rejected_actions": sum(a.get("status") == "rejected" for a in actions)}}
+    return {**report, "changes": changes, "bugs": bugs,
+            "review": {"notes": notes, "active_minutes": minutes, "actions": len(actions),
+                       "rejected_actions": sum(a.get("status") == "rejected" for a in actions)}}
+
+
+def without_set_aside(report):
+    """What may be published: a set-aside change keeps only its verdict, so neither the summary nor the
+    uploaded report says which commit or what was found."""
+    changes = [c if c.get("verdict") != "set-aside" else {"verdict": "set-aside"} for c in report.get("changes", [])]
+    return {**report, "changes": changes}
 
 
 def cell(text):
     return html.escape(" ".join(str(text).split())).replace("|", "&#124;")
+
+
+def details(summary, body):
+    return ["", f"<details><summary>{html.escape(summary)}</summary>", "", f"<pre>{html.escape(body)}</pre>", "",
+            "</details>"]
+
+
+def change_rows(changes, context):
+    subjects = {c["sha"]: c["subject"] for c in context["commits"]}
+    rows = ["", "| Change | Verdict | Scenarios | Depth |", "| --- | --- | --- | --- |"]
+    for change in changes:
+        label = f"`{change['commit'][:7]}` {subjects.get(change['commit'], '')}" if change["commit"] else change.get("area", "")
+        results = {}
+        for scenario in change.get("scenarios", []):
+            results[scenario.get("result")] = results.get(scenario.get("result"), 0) + 1
+        depth = change.get("depth", {})
+        rows.append(f"| {cell(label)} | **{cell(change.get('verdict'))}** | "
+                    f"{', '.join(f'{v} {k}' for k, v in sorted(results.items()))} | "
+                    f"{'below minimum' if depth.get('below_minimum') else 'ok'} ({', '.join(depth.get('kinds', []))}) |")
+    return rows
+
+
+def bug_lines(bugs):
+    lines = ["", "### Bugs, most urgent first", ""]
+    for bug in bugs:
+        lines.append(f"{bug.get('rank')}. **{cell(bug.get('title'))}** ({cell(bug.get('severity'))}, "
+                     f"regression: {cell(bug.get('regression'))}, `{str(bug.get('commit', ''))[:7]}`)")
+        detail = [f"Expected: {bug.get('expected', '')}", f"Actual: {bug.get('actual', '')}", "",
+                  "Steps to reproduce:", *map(str, bug.get("steps_to_reproduce", [])), "", "Evidence:",
+                  *map(str, bug.get("evidence", []))]
+        if bug.get("root_cause"):
+            detail += ["", f"Root cause: {bug['root_cause']}"]
+        lines += details("Details", "\n".join(detail)) + [""]
+    return lines
+
+
+def scenario_lines(change):
+    body = "\n".join(f"[{s.get('result')}] {s.get('kind')}: {s.get('description')}"
+                     + (f" (could fail: {s.get('could_fail_because')})" if s.get("could_fail_because") else "")
+                     + (f" [{s['review']}]" if s.get("review") else "") for s in change.get("scenarios", []))
+    return details(f"Scenarios for {change['commit'][:7] or change.get('area', '')}", body) if body else []
 
 
 def render_summary(report, context, failure=None):
@@ -993,38 +1190,11 @@ def render_summary(report, context, failure=None):
     published = [c for c in report.get("changes", []) if c.get("verdict") != "set-aside"]
     set_aside = len(report.get("changes", [])) - len(published) + int(report.get("set_aside_for_private_review") or 0)
     if published:
-        lines += ["", "| Change | Verdict | Scenarios | Depth |", "| --- | --- | --- | --- |"]
-        subjects = {c["sha"]: c["subject"] for c in context["commits"]}
-        for change in published:
-            label = f"`{change['commit'][:7]}` {subjects.get(change['commit'], '')}" if change["commit"] else change.get("area", "")
-            results = {}
-            for scenario in change.get("scenarios", []):
-                results[scenario.get("result")] = results.get(scenario.get("result"), 0) + 1
-            depth = change.get("depth", {})
-            lines.append(f"| {cell(label)} | **{cell(change.get('verdict'))}** | "
-                         f"{', '.join(f'{v} {k}' for k, v in sorted(results.items()))} | "
-                         f"{'below minimum' if depth.get('below_minimum') else 'ok'} ({', '.join(depth.get('kinds', []))}) |")
-    bugs = report.get("bugs", [])
-    if bugs:
-        lines += ["", "### Bugs, most urgent first", ""]
-        for bug in bugs:
-            lines.append(f"{bug.get('rank')}. **{cell(bug.get('title'))}** ({cell(bug.get('severity'))}, "
-                         f"regression: {cell(bug.get('regression'))}, `{str(bug.get('commit', ''))[:7]}`)")
-            detail = [f"Expected: {bug.get('expected', '')}", f"Actual: {bug.get('actual', '')}", "",
-                      "Steps to reproduce:", *bug.get("steps_to_reproduce", []), "", "Evidence:", *bug.get("evidence", [])]
-            if bug.get("root_cause"):
-                detail += ["", f"Root cause: {bug['root_cause']}"]
-            lines += ["", "<details><summary>Details</summary>", "",
-                      "<pre>" + html.escape("\n".join(str(d) for d in detail)) + "</pre>", "", "</details>", ""]
+        lines += change_rows(published, context)
+    if report.get("bugs"):
+        lines += bug_lines(report["bugs"])
     for change in published:
-        scenarios = change.get("scenarios", [])
-        if scenarios:
-            body = "\n".join(f"[{s.get('result')}] {s.get('kind')}: {s.get('description')}"
-                             + (f" (could fail: {s.get('could_fail_because')})" if s.get("could_fail_because") else "")
-                             + (f" [{s['review']}]" if s.get("review") else "") for s in scenarios)
-            label = change["commit"][:7] or change.get("area", "")
-            lines += ["", f"<details><summary>Scenarios for {html.escape(label)}</summary>", "",
-                      f"<pre>{html.escape(body)}</pre>", "", "</details>"]
+        lines += scenario_lines(change)
     if set_aside:
         lines += ["", f"{set_aside} item(s) were set aside for a private review and are not described here."]
     for title, key in (("Limitations", "limitations"), ("Leads for next time", "leads_for_next_time")):
@@ -1037,27 +1207,36 @@ def render_summary(report, context, failure=None):
     return "\n".join(lines) + "\n"
 
 
+def without_passwords(text):
+    for password in load_passwords().values():
+        text = text.replace(password, "***")
+    return text
+
+
 def cmd_keep(args):
     """Copy the model's report out of the workspace before anything reads it."""
     source = Path(args.result)
     if source.is_file():
-        target = TRUSTED / "report-raw.json"
-        target.write_bytes(source.read_bytes())
+        (TRUSTED / "report-raw.json").write_bytes(source.read_bytes())
 
 
-def cmd_publish(args):
+def cmd_publish(_args):
     catalog = load_catalog()
-    context = read_json("context.json")
+    context = read_json(CONTEXT)
     raw = TRUSTED / "report-raw.json"
     failure, report = None, {}
     if context["commits"] or context["regression_areas"]:
         try:
-            report = json.loads(raw.read_text())
+            report = json.loads(without_passwords(raw.read_text()))
         except (OSError, ValueError):
             failure = "the session returned no report"
+    if not isinstance(report, dict):
+        report, failure = {}, "the session's report is not an object"
+    # The raw report may describe a set-aside item: it is read once and never uploaded.
+    raw.unlink(missing_ok=True)
     report = review_report(report, context, catalog, Executor.log_entries())
-    write_json(TRUSTED / "report.json", report)
-    summary = render_summary(report, context, failure)
+    summary = without_passwords(render_summary(report, context, failure))
+    write_json(TRUSTED / "report.json", without_set_aside(report))
     target = os.environ.get("GITHUB_STEP_SUMMARY")
     if target:
         with open(target, "a") as out:
@@ -1065,14 +1244,14 @@ def cmd_publish(args):
     else:
         sys.stdout.write(summary)
     # The history only keeps what later runs need: when areas were tested and which bugs were already reported.
-    history = read_json("history.json") if (TRUSTED / "history.json").exists() else {"runs": []}
+    history = read_json(HISTORY) if (TRUSTED / HISTORY).exists() else {"runs": []}
     areas = sorted({a for c in context["commits"] for a in c["areas"]} | set(context["regression_areas"]))
     history["runs"] = (history.get("runs", []) + [{
         "date": now(), "run_id": os.environ.get("GITHUB_RUN_ID", ""), "base": context["base"], "head": context["head"],
         "mode": context["mode"], "areas": areas,
-        "bugs": [{"id": b.get("id"), "title": b.get("title"), "commit": b.get("commit", "")} for b in report.get("bugs", [])],
+        "bugs": [{"id": b.get("id"), "title": b.get("title"), "commit": b.get("commit", "")} for b in report["bugs"]],
     }])[-catalog["limits"]["history_runs"]:]
-    write_json(TRUSTED / "history" / "history.json", history)
+    write_json(TRUSTED / "history" / HISTORY, history)
 
 
 # ---- teardown and upload ------------------------------------------------------------------------

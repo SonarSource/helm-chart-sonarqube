@@ -16,9 +16,6 @@
     "f52464292f0ddc9c480a461bb587f766939772a1": "out of scope for this workflow",
     "53527473ae535f0c9fdf9cd14daf7eeb6da0d1d1": "out of scope for this workflow"
   },
-  "excluded_message_patterns": [
-    "\\bSSF-\\d+"
-  ],
   "public_jira_projects": [
     "SONAR"
   ],
@@ -129,9 +126,24 @@
     },
     "sonarqube-dce": {
       "small": {
-        "description": "charts/sonarqube-dce/ci/ci-values.yaml with one application node and one search node.",
+        "description": "charts/sonarqube-dce/ci/ci-values.yaml with one application and one search node, and the agentic components (and the privileged gVisor installer) off.",
         "file": "charts/sonarqube-dce/ci/ci-values.yaml",
         "values": {
+          "agentOrchestrator": {
+            "enabled": false
+          },
+          "hunterAgent": {
+            "enabled": false
+          },
+          "remediationAgent": {
+            "enabled": false
+          },
+          "gvisor": {
+            "enabled": false,
+            "installer": {
+              "enabled": false
+            }
+          },
           "ApplicationNodes": {
             "replicaCount": 1
           },
@@ -141,8 +153,25 @@
         }
       },
       "ci": {
-        "description": "charts/sonarqube-dce/ci/ci-values.yaml as committed (3 application and 3 search nodes).",
-        "file": "charts/sonarqube-dce/ci/ci-values.yaml"
+        "description": "charts/sonarqube-dce/ci/ci-values.yaml (3 application and 3 search nodes), with the agentic components and the gVisor installer off.",
+        "file": "charts/sonarqube-dce/ci/ci-values.yaml",
+        "values": {
+          "agentOrchestrator": {
+            "enabled": false
+          },
+          "hunterAgent": {
+            "enabled": false
+          },
+          "remediationAgent": {
+            "enabled": false
+          },
+          "gvisor": {
+            "enabled": false,
+            "installer": {
+              "enabled": false
+            }
+          }
+        }
       }
     }
   },
@@ -335,6 +364,7 @@
     "max_prompt_data_bytes": 300000,
     "max_diff_bytes_per_commit": 60000,
     "max_ticket_bytes": 4000,
-    "history_runs": 30
+    "history_runs": 30,
+    "max_installs": 12
   }
 }
