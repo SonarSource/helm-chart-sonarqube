@@ -6,7 +6,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-init-fs
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 data:
@@ -70,7 +70,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 data:
@@ -117,7 +117,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 data:
@@ -131,7 +131,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 spec:
@@ -149,7 +149,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 spec:
@@ -171,7 +171,7 @@ metadata:
   name: template-refactoring-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
     app.kubernetes.io/name: template-refactoring-values.yaml
@@ -179,7 +179,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: template-refactoring-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.6-enterprise"
+    app.kubernetes.io/version: "2026.5.7-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -191,11 +191,11 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 2491a21d66c6c54b0eded84734de04b7643c0ee2ea2596040e26679b8910f313
-        checksum/init-fs: 13fabd3db5b0e2c4f8de53fb3ce7c40e558832990781b1620cdc2fb17c3ff689
-        checksum/init-sysctl: 7604e5400a9264e1a8b5c5eb6e451fd849e7c57c203365eca7b0feae9ff12223
-        checksum/plugins: 2364bb79fc72ae0b134728d422b20daac2c6876d87ec710386c70ca806db1423
-        checksum/secret: 84a9fc1e6bdef5b12035a31e70c6c4bee23888cf77dab24dbae6472fe4e87efc
+        checksum/config: 3a13d3d4e20227e2f4841744cdc1d286f1a69e93d619c419d15395cb9e4fbed0
+        checksum/init-fs: e080975a0a7d16f6e1ab63402d47cdf74495d655d0e6c2ae48be1835206d117c
+        checksum/init-sysctl: d2c7563d43a0e65b634adf66341944489ff3f11c6d785769d85f59e34d351d42
+        checksum/plugins: 202efa266da46499fd35240c9a1e37f9c042c4758ec40e802bac78ccf08ac52b
+        checksum/secret: d8cf7a3abb322678101da96202376500445aaeef2eda7e1834a1a6e7782a6d66
       labels:
         app: sonarqube
         release: template-refactoring-values.yaml
@@ -206,7 +206,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -228,7 +228,7 @@ spec:
             - name: SONAR_CE_JAVAOPTS
               value: ""
         - name: init-fs
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             capabilities:
@@ -267,7 +267,7 @@ spec:
               subPath: extensions
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -284,7 +284,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -392,14 +392,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: template-refactoring-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: template-refactoring-values.yaml-ui-test
-      image: "sonarqube:2026.5.6-enterprise"
+      image: "sonarqube:2026.5.7-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [

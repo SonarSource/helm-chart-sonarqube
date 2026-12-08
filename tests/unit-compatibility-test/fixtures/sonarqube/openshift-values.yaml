@@ -6,7 +6,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 data:
@@ -68,7 +68,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -87,7 +87,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -110,7 +110,7 @@ metadata:
   name: openshift-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 spec:
@@ -132,7 +132,7 @@ metadata:
   name: openshift-values.yaml-sonarqube-mcp
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
     app.kubernetes.io/component: mcp
@@ -150,7 +150,7 @@ spec:
     spec:
       initContainers:
         - name: wait-for-sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -225,7 +225,7 @@ metadata:
   name: openshift-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
     app.kubernetes.io/name: openshift-values.yaml
@@ -233,7 +233,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: openshift-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.6-enterprise"
+    app.kubernetes.io/version: "2026.5.7-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -245,9 +245,9 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: c9257126b9d2fe14e39f36db9e8cecfe3f8f0ce9ff85619d79606e1161919947
-        checksum/plugins: 25109e60a8f7ec1edebf62781001e55c3bba751ae6a0805287640e1ab9872399
-        checksum/secret: 7df3321730ac0f9f11d12faa814ba4af7e3cecaf960ed46b87e115605a38d940
+        checksum/config: 3323a0654e291297781e05d83c3164c72541a3addde173c77b54ca5eb63707d4
+        checksum/plugins: e893274ce02147c2ef7a1339c9af5463baa7dd97504ddf879c387a076f106d8f
+        checksum/secret: 997692901c34c3e0efe585bf40e30c50d26aa0e19ae63a67c15d480efbee1400
       labels:
         app: sonarqube
         release: openshift-values.yaml
@@ -258,7 +258,7 @@ spec:
       initContainers:
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.6-enterprise
+          image: sonarqube:2026.5.7-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -275,7 +275,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.5.1008
+              value: 2026.5.1009
             - name: IS_HELM_OPENSHIFT_ENABLED
               value: "true"
             - name: SONAR_WEB_SYSTEMPASSCODE
@@ -372,7 +372,7 @@ metadata:
   name: openshift-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 spec:
@@ -398,14 +398,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.5.1008
+    chart: sonarqube-2026.5.1009
     release: openshift-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: openshift-values.yaml-ui-test
-      image: "sonarqube:2026.5.6-enterprise"
+      image: "sonarqube:2026.5.7-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [

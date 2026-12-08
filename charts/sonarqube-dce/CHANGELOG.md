@@ -1,6 +1,12 @@
 # SonarQube Chart Changelog
 All changes to this chart will be documented in this file.
 
+## [2026.5.1009]
+* Upgrade Chart's version to 2026.5.1009
+* Upgrade SonarQube Server to 2026.5.7
+* Upgrade the Agent Orchestrator to 2026.5.7
+* Upgrade the Remediation Agent to 2026.5.3
+
 ## [2026.5.1008]
 * Upgrade Chart's version to 2026.5.1008
 * Upgrade SonarQube Server to 2026.5.6
