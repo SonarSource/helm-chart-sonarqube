@@ -51,6 +51,8 @@ ACTIONS_LOG = TRUSTED / "actions.jsonl"
 SECRETS = Path(os.environ.get("CT_SECRETS_FILE", str(TRUSTED.parent / "change-testing-secrets.json")))
 CREDENTIALS = WORK / "credentials.json"
 CONTEXT, HISTORY, PROCEDURES = "context.json", "history.json", "procedures.json"
+MAX_PASSWORDS = 50
+PATH_ENTRY = re.compile(r"^[A-Za-z0-9.][A-Za-z0-9._/-]{0,199}$")
 SHA = re.compile(r"^[0-9a-f]{7,40}$")
 REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@^~-]{0,199}$")
 GLOB = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.*?\[\]_-]{0,99}$")
@@ -137,6 +139,9 @@ def now():
 # ---- collect ------------------------------------------------------------------------------------
 
 def pathspec(catalog):
+    for path in catalog["excluded_paths"]:
+        if not PATH_ENTRY.match(path) or ".." in path:
+            raise SystemExit(f"excluded path {path!r} must be a plain repository path")
     return ["--", "."] + [f":(exclude){p}" for p in catalog["excluded_paths"]]
 
 
@@ -478,6 +483,8 @@ def load_passwords():
 def make_password_pool(size):
     """The session's passwords, made before it starts by a step whose output the runner reads, so the
     ::add-mask:: lines register: the action server's own output goes to a file."""
+    if not isinstance(size, int) or not 0 < size <= MAX_PASSWORDS:
+        raise SystemExit(f"the password pool must hold 1..{MAX_PASSWORDS} passwords")
     pool = [secrets.token_urlsafe(18) + "Aa1!" for _ in range(size)]
     for password in pool:
         print(f"::add-mask::{password}", flush=True)
@@ -715,32 +722,42 @@ def secure_and_seed(instance, catalog):
 
 # ---- actions ------------------------------------------------------------------------------------
 
-def procedure_command(procedure, substitutions, lines=None, fixed=None):
-    """The committed code of a procedure, or the line range of it a user would run (a block can hold
-    alternatives), with the placeholders the agent filled in. Values are plain words, so they cannot add
-    shell syntax; every placeholder of the selected lines must be filled."""
-    substitutions = substitutions or {}
-    if not isinstance(substitutions, dict):
-        raise PlanError("substitutions must be an object")
-    code = procedure["code"]
-    if lines is not None:
-        all_lines = code.splitlines()
-        if (not isinstance(lines, list) or len(lines) != 2 or not all(isinstance(n, int) for n in lines)
-                or not 1 <= lines[0] <= lines[1] <= len(all_lines)):
-            raise PlanError(f"lines must be [first, last] within 1..{len(all_lines)}")
-        code = "\n".join(all_lines[lines[0] - 1:lines[1]])
-    # Placeholders naming the instance (its release, namespace or project) are filled by the executor.
-    for key, value in (fixed or {}).items():
-        if substitutions.get(key, value) != value:
-            raise PlanError(f"{key} is always {value} for this instance")
-        code = code.replace(key, value)
-    substitutions = {k: v for k, v in substitutions.items() if k not in (fixed or {})}
+def selected_lines(code, lines):
+    """The line range of a block a user would run (a block can hold alternatives)."""
+    if lines is None:
+        return code
+    all_lines = code.splitlines()
+    if (not isinstance(lines, list) or len(lines) != 2 or not all(isinstance(n, int) for n in lines)
+            or not 1 <= lines[0] <= lines[1] <= len(all_lines)):
+        raise PlanError(f"lines must be [first, last] within 1..{len(all_lines)}")
+    return "\n".join(all_lines[lines[0] - 1:lines[1]])
+
+
+def substitute(code, procedure, substitutions):
     for key, value in substitutions.items():
         if key not in procedure["placeholders"]:
             raise PlanError(f"{key} is not a placeholder of {procedure['id']}")
         if not isinstance(value, str) or not SUBSTITUTION.match(value):
             raise PlanError(f"the value of {key} must match {SUBSTITUTION.pattern}")
         code = code.replace(key, value)
+    return code
+
+
+def procedure_command(procedure, substitutions, lines=None, fixed=None):
+    """The committed code of a procedure, or the part of it a user would run, with the placeholders filled
+    in. Values are plain names, so they cannot add shell syntax or paths; the placeholders naming the
+    instance (its release, namespace or project) are filled by the executor; every placeholder of the
+    selected lines must be filled."""
+    substitutions, fixed = substitutions or {}, fixed or {}
+    if not isinstance(substitutions, dict):
+        raise PlanError("substitutions must be an object")
+    for key, value in fixed.items():
+        if substitutions.get(key, value) != value:
+            raise PlanError(f"{key} is always {value} for this instance")
+    code = selected_lines(procedure["code"], lines)
+    for key, value in fixed.items():
+        code = code.replace(key, value)
+    code = substitute(code, procedure, {k: v for k, v in substitutions.items() if k not in fixed})
     missing = sorted(set(PLACEHOLDER.findall(code)))
     if missing:
         raise PlanError(f"fill in {', '.join(missing)}")

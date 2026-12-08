@@ -723,10 +723,11 @@ def test_scrub_covers_every_file_and_verify_blocks_the_upload(repo):
     session = repo / "session"
     session.mkdir()
     (session / "pod.log").write_text(f"password {password} here")
+    args = type("Args", (), {"root": session})()
     with pytest.raises(SystemExit, match="pod.log"):
-        ct.cmd_verify(type("Args", (), {"root": session})())
+        ct.cmd_verify(args)
     ct.scrub(ct.load_passwords().values(), session)
-    ct.cmd_verify(type("Args", (), {"root": session})())
+    ct.cmd_verify(args)
     assert (session / "pod.log").read_text() == "password *** here"
 
 
@@ -746,3 +747,14 @@ def test_main_runs_the_subcommand(repo, monkeypatch):
     monkeypatch.setattr(ct, "cmd_verify", lambda args: called.append(args.root))
     ct.main(["verify", "build/session"])
     assert called == ["build/session"]
+
+
+@pytest.mark.parametrize("size", [0, 51, "3"])
+def test_the_password_pool_has_a_bounded_size(repo, size):
+    with pytest.raises(SystemExit, match="must hold"):
+        ct.make_password_pool(size)
+
+
+def test_excluded_paths_must_be_plain_repository_paths():
+    with pytest.raises(SystemExit, match="plain repository path"):
+        ct.pathspec({"excluded_paths": ["../outside"]})
