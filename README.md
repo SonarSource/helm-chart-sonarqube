@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-[![Build](https://github.com/SonarSource/helm-chart-sonarqube/actions/workflows/build.yml/badge.svg)](https://github.com/SonarSource/helm-chart-sonarqube/actions/workflows/build.yml) [![Quality Gate Status](https://next.sonarqube.com/sonarqube/api/project_badges/measure?project=SonarSource_helm-chart-sonarqube&metric=alert_status&token=sqb_8b5471dd501cf438b25e938f50307572132b3640)](https://next.sonarqube.com/sonarqube/dashboard?id=SonarSource_helm-chart-sonarqube)
+[![Build](https://github.com/SonarSource/helm-chart-sonarqube/actions/workflows/build.yml/badge.svg)](https://github.com/SonarSource/helm-chart-sonarqube/actions/workflows/build.yml) [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=SonarSource_helm-chart-sonarqube&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=SonarSource_helm-chart-sonarqube)
 
 <!-- sonar-marketing:start -->
 <!-- Marketing maintains this section. For wording changes, consult the relevant Product Marketing Manager (PMM). Repository CODEOWNERS review accuracy and merge changes. -->
