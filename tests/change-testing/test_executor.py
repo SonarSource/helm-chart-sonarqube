@@ -152,18 +152,35 @@ def test_regression_mode_tests_the_areas_tested_least_recently():
     assert ct.pick_regression_areas(CATALOG, history, 2) == ["monitoring", "sonarqube-dce-chart"]
 
 
-def test_history_is_read_from_the_newest_artifact(monkeypatch):
+def test_history_is_read_only_from_this_repository_default_branch_runs(monkeypatch):
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr(ct.HISTORY, json.dumps({"runs": [{"date": "d", "bugs": [{"id": "b"}]}]}))
-    artifacts = [{"id": 6, "expired": False, "workflow_run": {"head_branch": "feature"}},
-                 {"id": 7, "expired": False, "workflow_run": {"head_branch": "master"}}]
-    monkeypatch.setattr(ct, "github_api", lambda *_: {"artifacts": artifacts})
-    fetched = []
-    history = ct.load_history("o/r", "token", fetch_zip=lambda a: fetched.append(a["id"]) or archive.getvalue(),
-                              branch="master")
-    assert fetched == [7]
+    runs = [{"id": 1, "head_branch": "master", "event": "pull_request", "repository": {"id": 9}, "head_repository": {"id": 9}},
+            {"id": 2, "head_branch": "master", "event": "workflow_dispatch", "repository": {"id": 9},
+             "head_repository": {"id": 666}},  # a fork's branch called master
+            {"id": 3, "head_branch": "master", "event": "workflow_dispatch", "repository": {"id": 9},
+             "head_repository": {"id": 9}}]
+    asked = []
+
+    def api(_repository, _token, path):
+        asked.append(path)
+        return {"workflow_runs": runs} if "/workflows/" in path else {"artifacts": [{"id": 30, "expired": False}]}
+    monkeypatch.setattr(ct, "github_api", api)
+    history = ct.load_history("o/r", "token", fetch_zip=lambda a: archive.getvalue(), branch="master")
     assert history["runs"][0]["bugs"] == [{"id": "b"}]
+    assert asked[1] == "/actions/runs/3/artifacts?name=change-testing-history"
+
+
+def test_the_temporary_file_is_never_a_planted_name(repo):
+    target = repo / "executor.py"
+    target.write_text("trusted")
+    (repo / ct.WORK).mkdir(parents=True)
+    for pid in range(1, 64):
+        (repo / ct.WORK / f".credentials.json.{pid}.tmp").symlink_to(target)
+    ct.write_atomic(ct.CREDENTIALS, "{}")
+    assert target.read_text() == "trusted"
+    assert oct((repo / ct.CREDENTIALS).stat().st_mode & 0o777) == "0o644"
 
 
 def test_no_history_without_a_token_or_when_it_cannot_be_read(monkeypatch):
