@@ -358,6 +358,15 @@ def load_history(repository, token, fetch_zip=None, branch="", workflow="change-
         return {"runs": []}
 
 
+def shipped_in(release, head):
+    """Commits of head whose change is already in the release (cherry-picked or backported): for those, the
+    base install already behaves like head."""
+    if not release:
+        return set()
+    lines = git("cherry", safe_ref(release), safe_ref(head)).splitlines()
+    return {line[2:].strip() for line in lines if line.startswith("- ")}
+
+
 def cmd_collect(args):
     catalog = load_catalog()
     if args.base:
@@ -365,6 +374,9 @@ def cmd_collect(args):
     else:
         base, reason, release = resolve_base(catalog, args.head)
     context = collect(catalog, base, safe_ref(args.head))
+    shipped = shipped_in(release, args.head)
+    for commit in context["commits"]:
+        commit["already_in_release"] = commit["sha"] in shipped
     history = load_history(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GH_TOKEN", ""),
                            branch=os.environ.get("DEFAULT_BRANCH", ""))
     context.update({
@@ -440,15 +452,25 @@ def cmd_snapshot(args):
         for name, profile in profiles.items():
             directory = TRUSTED / "profiles" / chart
             directory.mkdir(parents=True, exist_ok=True)
-            (directory / f"{name}.yaml").write_text(repo_file(profile["file"]).read_text() if profile.get("file") else "{}\n")
+            # Each version gets the profile file of its own commit: the release's CI values pin the release's images.
+            head = repo_file(profile["file"]).read_text() if profile.get("file") else "{}\n"
+            (directory / f"{name}.head.yaml").write_text(head)
+            if args.release:
+                base = git("show", f"{safe_ref(args.release)}:{profile['file']}") if profile.get("file") else "{}\n"
+                (directory / f"{name}.base.yaml").write_text(base)
             (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
+    files = TRUSTED / "procedure-files"
+    files.mkdir(parents=True, exist_ok=True)
+    for script in catalog["procedure_files"]:
+        shutil.copy2(repo_file(script), files / Path(script).name)
     procedures = []
     for doc in catalog["documented_procedures"]:
         source = repo_file(doc)
-        if source.exists():
-            for index, block in enumerate(code_blocks(source.read_text()), start=1):
-                procedures.append({"id": f"{doc}#{index}", **block,
-                                   "placeholders": sorted(set(PLACEHOLDER.findall(block["code"])))})
+        if not source.exists():
+            raise SystemExit(f"{doc} is in documented_procedures but does not exist: fix the catalog")
+        for index, block in enumerate(code_blocks(source.read_text()), start=1):
+            procedures.append({"id": f"{doc}#{index}", **block,
+                               "placeholders": sorted(set(PLACEHOLDER.findall(block["code"])))})
     export(PROCEDURES, procedures)
     (WORK / "out").mkdir(parents=True, exist_ok=True)
 
@@ -621,7 +643,7 @@ class Instance:
     def chart_path(self, version):
         return str(TRUSTED / "charts" / version / "charts" / self.env["chart"])
 
-    def values_files(self):
+    def values_files(self, version=None, values=None):
         directory = TRUSTED / "instances" / self.id
         directory.mkdir(parents=True, exist_ok=True)
         database = self.catalog["database"]
@@ -632,9 +654,9 @@ class Instance:
                                   "jdbcUsername": database["user"], "jdbcSecretName": database["secret"],
                                   "jdbcSecretPasswordKey": database["secret_key"]}}
         (directory / "instance.yaml").write_text(json.dumps(base))
-        (directory / "values.yaml").write_text(json.dumps(nested(self.data["values"])))
-        profiles = TRUSTED / "profiles" / self.env["chart"]
-        return [str(profiles / f"{self.data['profile']}.yaml"), str(profiles / f"{self.data['profile']}.overlay.yaml"),
+        (directory / "values.yaml").write_text(json.dumps(nested(self.data["values"] if values is None else values)))
+        profiles, profile = TRUSTED / "profiles" / self.env["chart"], self.data["profile"]
+        return [str(profiles / f"{profile}.{version or self.data['version']}.yaml"), str(profiles / f"{profile}.overlay.yaml"),
                 str(directory / "instance.yaml"), str(directory / "values.yaml")]
 
     @property
@@ -643,7 +665,11 @@ class Instance:
 
     def prepare_namespace(self):
         """Namespace, database, and the secrets the chart reads, copied by the executor: the agent never sees them."""
-        out = [kubectl("create", "namespace", self.namespace)]
+        out = [kubectl("create", "namespace", self.namespace),
+               # Procedures run as this ServiceAccount, which can act in the instance's namespace only.
+               kubectl("create", "serviceaccount", "ct-procedure", "-n", self.namespace),
+               kubectl("create", "rolebinding", "ct-procedure", "--clusterrole=admin",
+                       f"--serviceaccount={self.namespace}:ct-procedure", "-n", self.namespace)]
         database = self.catalog["database"]
         created = self.sql(f"CREATE DATABASE {self.database}")
         if created.returncode:
@@ -672,10 +698,29 @@ class Instance:
                                f"PGPASSWORD=\"$(cat)\" psql -v ON_ERROR_STOP=1 -U {database['user']} -c '{statement}'"],
                               input=password, capture_output=True, text=True, env=kube_env(), timeout=120)
 
-    def install_or_upgrade(self, verb):
-        args = [verb, self.release, self.chart_path(self.data["version"]), "-n", self.namespace, "--wait",
+    def procedure_kubeconfig(self):
+        """A kubeconfig for the instance's namespace only, so a procedure that strays fails visibly instead of
+        changing the cluster outside the instance."""
+        cluster = json.loads(kubectl("config", "view", "--raw", "--minify", "-o", "json").stdout)["clusters"][0]["cluster"]
+        token = kubectl("create", "token", "ct-procedure", "-n", self.namespace, "--duration=2h")
+        if token.returncode or not token.stdout.strip():
+            raise RuntimeError(f"no token for the procedure account: {token.stderr.strip()}")
+        config = {"apiVersion": "v1", "kind": "Config", "current-context": "instance",
+                  "clusters": [{"name": "kind", "cluster": cluster}],
+                  "users": [{"name": "ct-procedure", "user": {"token": token.stdout.strip()}}],
+                  "contexts": [{"name": "instance", "context": {"cluster": "kind", "user": "ct-procedure",
+                                                                "namespace": self.namespace}}]}
+        path = TRUSTED / "instances" / self.id / "procedure.kubeconfig"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(config))
+        path.chmod(0o600)
+        return path
+
+    def install_or_upgrade(self, verb, version=None, values=None):
+        version = version or self.data["version"]
+        args = [verb, self.release, self.chart_path(version), "-n", self.namespace, "--wait",
                 "--timeout", f"{self.catalog['limits']['startup_timeout_seconds']}s"]
-        for file in self.values_files():
+        for file in self.values_files(version, values):
             args += ["-f", file]
         return helm(*args)
 
@@ -694,11 +739,12 @@ class Instance:
         return result.stdout + result.stderr
 
     def pods(self):
-        result = kubectl("get", "pods", "-n", self.namespace, "-o", "jsonpath={.items[*].metadata.name}")
+        result = kubectl("get", "pods", "-n", self.namespace, "--request-timeout=10s",
+                         "-o", "jsonpath={.items[*].metadata.name}")
         return result.stdout.split()
 
     def workloads(self):
-        result = kubectl("get", "statefulsets,deployments", "-n", self.namespace, "-o", "name")
+        result = kubectl("get", "statefulsets,deployments", "-n", self.namespace, "--request-timeout=10s", "-o", "name")
         return result.stdout.split()
 
     def logs(self, pod, tail=400):
@@ -774,6 +820,18 @@ def secure_and_seed(instance, catalog):
 
 # ---- actions ------------------------------------------------------------------------------------
 
+def in_namespace(command, readme_namespaces, namespace):
+    """The README's own namespaces (-n sonarqube, --namespace sonarqube-dce) become the instance's."""
+    names = "|".join(re.escape(n) for n in sorted(readme_namespaces, key=len, reverse=True))
+    return re.sub(rf"(?<![\w-])(-n|--namespace)([ =])({names})(?![\w-])", rf"\g<1>\g<2>{namespace}", command)
+
+
+def instance_placeholders(catalog, instance):
+    names = catalog.get("instance_placeholders", {})
+    return {**{p: instance.release for p in names.get("release", [])},
+            **{p: instance.namespace for p in names.get("namespace", [])}}
+
+
 def selected_lines(code, lines):
     """The line range of a block a user would run (a block can hold alternatives)."""
     if lines is None:
@@ -806,6 +864,7 @@ def procedure_command(procedure, substitutions, lines=None, fixed=None):
     for key, value in fixed.items():
         if substitutions.get(key, value) != value:
             raise PlanError(f"{key} is always {value} for this instance")
+    procedure = {**procedure, "placeholders": [p for p in procedure["placeholders"] if p not in fixed]}
     code = selected_lines(procedure["code"], lines)
     for key, value in fixed.items():
         code = code.replace(key, value)
@@ -924,7 +983,7 @@ class Executor:
         if procedure is None:
             raise PlanError(f"unknown procedure {action.get('procedure')!r}; see procedures in the data")
         action["command"] = procedure_command(procedure, action.get("substitutions"), action.get("lines"),
-                                              {"<release>": instance.release, "<namespace>": instance.namespace})
+                                              instance_placeholders(self.catalog, instance))
 
     # -- queue and run ------------------------------------------------------------------------------
 
@@ -1011,15 +1070,21 @@ class Executor:
         return output
 
     def run_upgrade(self, action, instance):
-        instance.data["version"] = "head"
-        return self.run_set_values(action, instance)
+        return self.helm_upgrade(action, instance, "head")
 
     def run_set_values(self, action, instance):
-        instance.data["values"] = {**instance.data["values"], **action["values"]}
+        return self.helm_upgrade(action, instance, instance.data["version"])
+
+    def helm_upgrade(self, action, instance, version):
+        """The state follows the cluster: the new version and values are recorded only once helm upgrade succeeds,
+        so a failed upgrade can be retried and is never taken for the release under test."""
+        values = {**instance.data["values"], **action["values"]}
         self.forwards.stop(instance.id)
-        result = instance.install_or_upgrade("upgrade")
+        result = instance.install_or_upgrade("upgrade", version, values)
         if result.returncode:
+            instance.values_files()  # put the files back as the release still runs them
             return "failed", result.stdout + result.stderr + "\n" + instance.objects("pods"), {}
+        instance.data.update(version=version, values=values)
         return (*self.settle(instance, result.stdout + result.stderr), {})
 
     def run_rollout_restart(self, _action, instance):
@@ -1055,8 +1120,13 @@ class Executor:
         # Committed documentation, taken before the model ran, run with this instance's namespace and release.
         workdir = TRUSTED / "instances" / instance.id / "procedure"
         workdir.mkdir(parents=True, exist_ok=True)
-        env = kube_env({"NAMESPACE": instance.namespace, "RELEASE": instance.release, "HELM_NAMESPACE": instance.namespace})
-        result = run(["bash", "-euo", "pipefail", "-c", action["command"]], env=env, cwd=workdir, timeout=1200)
+        if (TRUSTED / "procedure-files").exists():
+            shutil.copytree(TRUSTED / "procedure-files", workdir, dirs_exist_ok=True)
+        env = kube_env({"NAMESPACE": instance.namespace, "RELEASE": instance.release, "HELM_NAMESPACE": instance.namespace,
+                        "KUBECONFIG": str(instance.procedure_kubeconfig())})
+        command = in_namespace(action["command"], self.catalog["readme_namespaces"], instance.namespace)
+        # No set -u: README blocks read variables an earlier block exports, and a missing one is the doc's issue.
+        result = run(["bash", "-eo", "pipefail", "-c", command], env=env, cwd=workdir, timeout=1200)
         up = wait_until_up(instance, self.forwards, 120)
         return ("ok" if result.returncode == 0 else f"failed ({result.returncode})",
                 f"exit code {result.returncode}\n{result.stdout}{result.stderr}\n"

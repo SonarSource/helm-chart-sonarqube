@@ -224,11 +224,16 @@ def test_profiles_and_procedures_are_taken_before_the_model_runs(repo):
     (repo / "charts/sonarqube-dce/ci").mkdir(parents=True)
     (repo / "charts/sonarqube-dce/ci/ci-values.yaml").write_text("searchNodes: {}\n")
     (repo / "charts/sonarqube/README.md").write_text("# Upgrade\n\n```bash\nhelm upgrade <release>\n```\n")
+    (repo / "charts/sonarqube-dce/README.md").write_text("# DCE\n")
+    for script in CATALOG["procedure_files"]:
+        (repo / script).parent.mkdir(parents=True, exist_ok=True)
+        (repo / script).write_text("#!/bin/sh\n")
     ct.cmd_snapshot(type("Args", (), {"release": "", "skip_charts": True})())
     (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("extraVolumes: [{hostPath: {path: /}}]\n")
     profiles = repo / "state/profiles"
     small = json.loads((profiles / "sonarqube-dce/small.overlay.yaml").read_text())
-    assert "staging" in (profiles / "sonarqube/ci.yaml").read_text()
+    assert "staging" in (profiles / "sonarqube/ci.head.yaml").read_text()
+    assert (repo / "state/procedure-files/postgresql-backup.sh").exists()
     assert small["ApplicationNodes"]["replicaCount"] == 1
     assert small["gvisor"] == {"enabled": False, "installer": {"enabled": False}}
     assert ct.read_json(ct.PROCEDURES)[0]["placeholders"] == ["<release>"]
@@ -537,6 +542,8 @@ def running(executor, monkeypatch):
     cluster.answers["get secret"] = done(json.dumps({"metadata": {"name": "s"}, "data": {}}))
     cluster.answers["jsonpath={.items[*].metadata.name}"] = done("ct-1-0")
     cluster.answers["-o name"] = done("statefulset.apps/ct-1")
+    cluster.answers["config view"] = done(json.dumps({"clusters": [{"cluster": {"server": "https://127.0.0.1:6443"}}]}))
+    cluster.answers["create token"] = done("namespace-token")
     monkeypatch.setattr(ct, "wait_until_up", lambda *_args: True)
     calls = []
     monkeypatch.setattr(ct, "api", lambda port, path, auth=None, data=None: calls.append(path) or "{}")
@@ -866,3 +873,84 @@ def test_teardown_keeps_a_public_action_summary_without_purposes_or_outputs(repo
     summary = (repo / "state/actions-summary.jsonl").read_text()
     assert "secret" not in summary
     assert '"id": "a1"' in summary
+
+
+def test_a_failed_upgrade_leaves_the_instance_at_its_version(running):
+    instance = installed(running)
+    running.cluster.answers["upgrade ct-1"] = done(returncode=1, stderr="timed out")
+    entry = running.run({"id": "u1", "type": "upgrade", "instance": instance, "values": {"terminationGracePeriodSeconds": 5}})
+    assert entry["status"] == "failed"
+    assert running.state["instances"][instance]["version"] == "base"
+    assert running.state["instances"][instance]["values"] == {}
+    del running.cluster.answers["upgrade ct-1"]
+    assert running.run({"id": "u2", "type": "upgrade", "instance": instance, "values": {}})["status"].startswith("ok")
+    assert running.state["instances"][instance]["version"] == "head"
+
+
+def test_procedures_run_in_the_instance_namespace_with_its_own_kubeconfig(running):
+    instance = installed(running)
+    running.run({"id": "p1", "type": "run-procedure", "instance": instance,
+                 "command": "helm upgrade x sonarqube/sonarqube -n sonarqube-dce && kubectl get pods --namespace=sonarqube"})
+    command = next(c for c, _ in running.cluster.calls if c[:1] == ["bash"])
+    assert "-n ct-1 " in command[-1]
+    assert "--namespace=ct-1" in command[-1]
+    assert "-u" not in command[1]
+    kubeconfig = json.loads((ct.TRUSTED / "instances" / instance / "procedure.kubeconfig").read_text())
+    assert kubeconfig["contexts"][0]["context"]["namespace"] == "ct-1"
+    assert kubeconfig["users"][0]["user"]["token"] == "namespace-token"
+
+
+def test_readme_release_names_are_the_instance_release():
+    instance = ct.Instance(CATALOG, instance_data(number=2))
+    fixed = ct.instance_placeholders(CATALOG, instance)
+    procedure = {"id": "README.md#3", "code": "helm upgrade <yourReleaseName> sonarqube/sonarqube -n <namespace>",
+                 "placeholders": ["<namespace>", "<yourReleaseName>"]}
+    assert ct.procedure_command(procedure, {}, None, fixed) == "helm upgrade ct-2 sonarqube/sonarqube -n ct-2"
+    with pytest.raises(ct.PlanError, match="is always ct-2"):
+        ct.procedure_command(procedure, {"<yourReleaseName>": "other"}, None, fixed)
+
+
+def test_base_installs_use_the_release_profile_files(repo):
+    (repo / "charts/sonarqube/ci").mkdir(parents=True)
+    (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("image: {tag: release-tag}\n")
+    (repo / "charts/sonarqube-dce/ci").mkdir(parents=True)
+    (repo / "charts/sonarqube-dce/ci/ci-values.yaml").write_text("{}\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "release values")
+    git(repo, "tag", "sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008")
+    (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("image: {tag: head-tag}\n")
+    (repo / "charts/sonarqube/README.md").write_text("# x\n")
+    (repo / "charts/sonarqube-dce/README.md").write_text("# x\n")
+    for script in CATALOG["procedure_files"]:
+        (repo / script).parent.mkdir(parents=True, exist_ok=True)
+        (repo / script).write_text("#!/bin/sh\n")
+    ct.cmd_snapshot(type("Args", (), {"release": "sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008", "skip_charts": True})())
+    instance = ct.Instance(CATALOG, {**instance_data(number=1, version="base"), "profile": "ci"})
+    assert "release-tag" in Path(instance.values_files()[0]).read_text()
+    assert "head-tag" in Path(instance.values_files("head")[0]).read_text()
+
+
+def test_a_missing_procedure_document_stops_the_snapshot(repo):
+    (repo / "charts/sonarqube/ci").mkdir(parents=True)
+    (repo / "charts/sonarqube/ci/ci-values.yaml").write_text("{}\n")
+    (repo / "charts/sonarqube-dce/ci").mkdir(parents=True)
+    (repo / "charts/sonarqube-dce/ci/ci-values.yaml").write_text("{}\n")
+    for script in CATALOG["procedure_files"]:
+        (repo / script).parent.mkdir(parents=True, exist_ok=True)
+        (repo / script).write_text("#!/bin/sh\n")
+    with pytest.raises(SystemExit, match="does not exist"):
+        ct.cmd_snapshot(type("Args", (), {"release": "", "skip_charts": True})())
+
+
+def test_commits_already_in_the_release_are_marked(repo):
+    fork = commit(repo, "charts/sonarqube/Chart.yaml", "version: 1\n", "fork")
+    git(repo, "checkout", "-q", "-b", "release/2026.5")
+    commit(repo, "charts/sonarqube/values.yaml", "fix: 1\n", "SONAR-8 Backported fix")
+    git(repo, "tag", "sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008")
+    git(repo, "checkout", "-q", "master")
+    fixed = commit(repo, "charts/sonarqube/values.yaml", "fix: 1\n", "SONAR-8 Backported fix (cherry picked)")
+    new = commit(repo, "charts/sonarqube/templates/x.yaml", "x\n", "SONAR-9 New in this cycle")
+    shipped = ct.shipped_in("sonarqube-2026.5.1008-sonarqube-dce-2026.5.1008", "HEAD")
+    assert fixed in shipped
+    assert new not in shipped
+    assert fork not in shipped

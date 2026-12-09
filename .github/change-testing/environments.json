@@ -314,9 +314,7 @@
   },
   "documented_procedures": [
     "charts/sonarqube/README.md",
-    "charts/sonarqube-dce/README.md",
-    "postgresql-migration-scripts/README.md",
-    "gateway-api-migration-scripts/README.md"
+    "charts/sonarqube-dce/README.md"
   ],
   "actions": {
     "install": "{type, id, purpose, environment, version: head|base, profile, values}: install the chart in its own namespace and database and wait until SonarQube is UP; returns the instance id and a loopback URL. It gets a throwaway admin password (credentials file) and a seed project.",
@@ -328,7 +326,7 @@
     "get": "{type, id, purpose, instance, kind, describe}: kubectl get -o wide (or describe) of one kind in the instance's namespace; secrets are never shown.",
     "logs": "{type, id, purpose, instance, pod}: the last 400 log lines of a pod, all containers.",
     "uninstall": "{type, id, purpose, instance}: helm uninstall, delete the namespace and drop the database.",
-    "run-procedure": "{type, id, purpose, instance, procedure, substitutions, lines}: run a documented procedure (see procedures) with its <placeholders> filled in; NAMESPACE, RELEASE and HELM_NAMESPACE point at the instance. lines [first, last] runs only part of the block."
+    "run-procedure": "{type, id, purpose, instance, procedure, substitutions, lines}: run a documented procedure (see procedures) with its <placeholders> filled in. The instance's release and namespace placeholders, and the README's -n sonarqube / sonarqube-dce, are set to the instance by the executor. It runs with a kubeconfig limited to the instance's namespace, next to the migration scripts. lines [first, last] runs only part of the block."
   },
   "scenario_kinds": {
     "changed": "exercises exactly what the commit changed",
@@ -366,5 +364,25 @@
     "max_ticket_bytes": 4000,
     "history_runs": 30,
     "max_installs": 12
-  }
+  },
+  "procedure_files": [
+    "postgresql-migration-scripts/postgresql-backup.sh",
+    "postgresql-migration-scripts/postgresql-migration-k8s.sh",
+    "gateway-api-migration-scripts/nginx-to-istio-migration.sh"
+  ],
+  "instance_placeholders": {
+    "release": [
+      "<release>",
+      "<release-name>",
+      "<yourReleaseName>",
+      "<fullname>"
+    ],
+    "namespace": [
+      "<namespace>"
+    ]
+  },
+  "readme_namespaces": [
+    "sonarqube",
+    "sonarqube-dce"
+  ]
 }

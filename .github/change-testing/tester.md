@@ -23,6 +23,8 @@ You reach SonarQube on loopback, through the proxy in `HTTP_PROXY`, with `curl` 
   action and answers at once (`queued`, or `rejected` with the reason).
 - `curl -s <action_server>/actions/<id>` gives its status, then its result with `status` and `output`.
   An install or an upgrade takes several minutes: poll every 20 seconds.
+- `get` and `logs` are not queued: their POST answers `200` with the full result straight away, even while
+  an install is running. There is nothing to poll for them.
 - `curl -s <action_server>/instances` lists the instances: id, environment, version, profile, values,
   `url`, whether it is `up`, and its seed data.
 - `actions` in the data lists every action and its fields. Each action has a unique `id` (letters,
@@ -54,8 +56,11 @@ install, and to compare `base` and `head` output for the same values.
 
 **Documented procedures** (`procedures` in the data): the bash blocks of the chart READMEs and the
 migration scripts, taken from the commit under test. `run-procedure` runs one against an instance, after
-you fill in its `placeholders` with `substitutions` (plain values only); `NAMESPACE`, `RELEASE` and
-`HELM_NAMESPACE` point at that instance. When a block holds alternatives, run only the part a user in
+you fill in its `placeholders` with `substitutions` (plain values only). The instance's own names
+(`<release>`, `<yourReleaseName>`, `<namespace>`…, and `-n sonarqube`) are filled in by the executor, the
+migration scripts the READMEs call are in the working directory, and the procedure runs with access to the
+instance's namespace only. Blocks that install from the published Helm repository test the released chart,
+not `head`. When a block holds alternatives, run only the part a user in
 that situation would run, with `lines: [first, last]`.
 
 ## Data
@@ -64,6 +69,8 @@ that situation would run, with `lines: [first, last]`.
   changes, each with its `areas`, files, diff (run `git show <sha>` for the full diff) and `tickets`: the
   public Jira ticket the commit names, the best statement of what the change was meant to do. In
   `regression` mode nothing changed: test the `regression_areas` end to end instead.
+- `already_in_release`: the commit's change is already in `release` (cherry-picked or backported), so a `base`
+  install behaves like `head` for it. Test it as a fresh change, but its regression verdict is `no`.
 - `excluded_commits`: not tested. Ignore them.
 - `previously_reported_bugs`: bugs earlier runs already reported. Do not spend time on them unless you
   have a reason to think they changed; if you meet one again, reuse its `id`.
