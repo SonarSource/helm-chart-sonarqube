@@ -1,0 +1,390 @@
+{
+  "excluded_paths": [
+    ".github",
+    "azure-marketplace-k8s-app",
+    "google-cloud-marketplace-k8s-app",
+    "tests",
+    "mise.toml",
+    "sonar-project.properties",
+    "lint.yaml",
+    "renovate.json",
+    ".gitignore",
+    ".pre-commit-config.yaml"
+  ],
+  "excluded_commits": {
+    "58bc535dbabfe42a26a16e109b27c103284604da": "out of scope for this workflow",
+    "f52464292f0ddc9c480a461bb587f766939772a1": "out of scope for this workflow",
+    "53527473ae535f0c9fdf9cd14daf7eeb6da0d1d1": "out of scope for this workflow"
+  },
+  "public_jira_projects": [
+    "SONAR"
+  ],
+  "jira_url": "https://sonarsource.atlassian.net",
+  "release_tag_glob": "sonarqube-[0-9][0-9][0-9][0-9].*",
+  "areas": {
+    "sonarqube-chart": {
+      "paths": [
+        "charts/sonarqube"
+      ],
+      "description": "The sonarqube chart: install, upgrade, values, persistence, probes, services, documented procedures."
+    },
+    "sonarqube-dce-chart": {
+      "paths": [
+        "charts/sonarqube-dce"
+      ],
+      "description": "The sonarqube-dce chart: application and search nodes, startup order, scaling, upgrades."
+    },
+    "agentic-components": {
+      "path_words": [
+        "agent",
+        "orchestrator",
+        "gvisor",
+        "mcp",
+        "vortex",
+        "egress"
+      ],
+      "description": "Agentic components, gVisor, MCP and the egress proxy. Heavy and partly private images: render-first.",
+      "regression": false
+    },
+    "networking": {
+      "path_words": [
+        "ingress",
+        "gateway",
+        "networkpolic",
+        "route",
+        "httproute"
+      ],
+      "description": "Ingress, Gateway API routes, OpenShift routes and network policies."
+    },
+    "monitoring": {
+      "path_words": [
+        "exporter",
+        "prometheus",
+        "podmonitor",
+        "servicemonitor"
+      ],
+      "description": "The JMX exporter, Prometheus monitors and the monitoring passcode."
+    },
+    "migration-scripts": {
+      "paths": [
+        "postgresql-migration-scripts",
+        "gateway-api-migration-scripts"
+      ],
+      "description": "The documented migration scripts.",
+      "regression": false
+    }
+  },
+  "environments": {
+    "sonarqube": {
+      "chart": "sonarqube",
+      "weight": 1,
+      "versions": [
+        "head",
+        "base"
+      ],
+      "description": "The sonarqube chart in its own namespace and database. version head is the chart at the commit under test, base the newest release (`release` in the data)."
+    },
+    "sonarqube-dce": {
+      "chart": "sonarqube-dce",
+      "weight": 2,
+      "versions": [
+        "head",
+        "base"
+      ],
+      "description": "The sonarqube-dce chart (application and search nodes) in its own namespace and database. Takes the whole cluster."
+    }
+  },
+  "profiles": {
+    "sonarqube": {
+      "minimal": {
+        "description": "Community Build with the chart's default image, persistence on, small resources.",
+        "values": {
+          "community": {
+            "enabled": true
+          },
+          "monitoringPasscode": "ct-monitoring",
+          "persistence": {
+            "enabled": true,
+            "size": "5Gi"
+          },
+          "resources": {
+            "requests": {
+              "cpu": "200m",
+              "memory": "2048M"
+            },
+            "limits": {
+              "cpu": "1500m",
+              "memory": "4096M"
+            }
+          }
+        }
+      },
+      "ci": {
+        "description": "charts/sonarqube/ci/ci-values.yaml as committed (staging image through the pull secret).",
+        "file": "charts/sonarqube/ci/ci-values.yaml"
+      }
+    },
+    "sonarqube-dce": {
+      "small": {
+        "description": "charts/sonarqube-dce/ci/ci-values.yaml with one application and one search node, and the agentic components (and the privileged gVisor installer) off.",
+        "file": "charts/sonarqube-dce/ci/ci-values.yaml",
+        "values": {
+          "agentOrchestrator": {
+            "enabled": false
+          },
+          "hunterAgent": {
+            "enabled": false
+          },
+          "remediationAgent": {
+            "enabled": false
+          },
+          "gvisor": {
+            "enabled": false,
+            "installer": {
+              "enabled": false
+            }
+          },
+          "ApplicationNodes": {
+            "replicaCount": 1
+          },
+          "searchNodes": {
+            "replicaCount": 1
+          }
+        }
+      },
+      "ci": {
+        "description": "charts/sonarqube-dce/ci/ci-values.yaml (3 application and 3 search nodes), with the agentic components and the gVisor installer off.",
+        "file": "charts/sonarqube-dce/ci/ci-values.yaml",
+        "values": {
+          "agentOrchestrator": {
+            "enabled": false
+          },
+          "hunterAgent": {
+            "enabled": false
+          },
+          "remediationAgent": {
+            "enabled": false
+          },
+          "gvisor": {
+            "enabled": false,
+            "installer": {
+              "enabled": false
+            }
+          }
+        }
+      }
+    }
+  },
+  "allowed_values": {
+    "sonarqube": {
+      "terminationGracePeriodSeconds": {
+        "type": "int",
+        "min": 0,
+        "max": 3600
+      },
+      "sonarqubeFolder": {
+        "type": "enum",
+        "values": [
+          "",
+          "/opt/sonarqube"
+        ]
+      },
+      "sonarWebContext": {
+        "type": "enum",
+        "values": [
+          "",
+          "/",
+          "/sonarqube"
+        ]
+      },
+      "networkPolicy.enabled": {
+        "type": "bool"
+      },
+      "persistence.enabled": {
+        "type": "bool"
+      },
+      "initContainers.resources.requests.cpu": {
+        "type": "quantity"
+      },
+      "initContainers.resources.requests.memory": {
+        "type": "quantity"
+      },
+      "initContainers.resources.limits.cpu": {
+        "type": "quantity"
+      },
+      "initContainers.resources.limits.memory": {
+        "type": "quantity"
+      },
+      "monitoringPasscode": {
+        "type": "enum",
+        "values": [
+          "ct-monitoring",
+          ""
+        ]
+      }
+    },
+    "sonarqube-dce": {
+      "ApplicationNodes.replicaCount": {
+        "type": "int",
+        "min": 1,
+        "max": 2
+      },
+      "searchNodes.replicaCount": {
+        "type": "int",
+        "min": 1,
+        "max": 3
+      },
+      "ApplicationNodes.terminationGracePeriodSeconds": {
+        "type": "int",
+        "min": 0,
+        "max": 3600
+      },
+      "searchNodes.terminationGracePeriodSeconds": {
+        "type": "int",
+        "min": 0,
+        "max": 3600
+      },
+      "sonarqubeFolder": {
+        "type": "enum",
+        "values": [
+          "",
+          "/opt/sonarqube"
+        ]
+      },
+      "sonarWebContext": {
+        "type": "enum",
+        "values": [
+          "",
+          "/",
+          "/sonarqube"
+        ]
+      },
+      "networkPolicy.enabled": {
+        "type": "bool"
+      },
+      "logging.jsonOutput": {
+        "type": "bool"
+      },
+      "initContainers.resources.requests.cpu": {
+        "type": "quantity"
+      },
+      "initContainers.resources.requests.memory": {
+        "type": "quantity"
+      },
+      "initContainers.resources.limits.cpu": {
+        "type": "quantity"
+      },
+      "initContainers.resources.limits.memory": {
+        "type": "quantity"
+      },
+      "monitoringPasscode": {
+        "type": "enum",
+        "values": [
+          "ct-monitoring",
+          ""
+        ]
+      }
+    }
+  },
+  "readable_kinds": [
+    "pods",
+    "statefulsets",
+    "deployments",
+    "services",
+    "endpoints",
+    "networkpolicies",
+    "persistentvolumeclaims",
+    "events",
+    "ingresses",
+    "configmaps",
+    "jobs",
+    "poddisruptionbudgets"
+  ],
+  "database": {
+    "namespace": "ct-db",
+    "pod": "external-postgres-postgresql-0",
+    "host": "external-postgres-postgresql.ct-db.svc.cluster.local",
+    "user": "postgres",
+    "secret": "external-postgres-postgresql",
+    "secret_key": "postgres-password"
+  },
+  "pull_secret": {
+    "namespace": "ct-secrets",
+    "name": "pullsecret"
+  },
+  "documented_procedures": [
+    "charts/sonarqube/README.md",
+    "charts/sonarqube-dce/README.md"
+  ],
+  "actions": {
+    "install": "{type, id, purpose, environment, version: head|base, profile, values}: install the chart in its own namespace and database and wait until SonarQube is UP; returns the instance id and a loopback URL. It gets a throwaway admin password (credentials file) and a seed project.",
+    "upgrade": "{type, id, purpose, instance, values}: helm upgrade an instance installed at base to the head chart, on the same release and volumes, as an existing user would, and wait until UP.",
+    "set-values": "{type, id, purpose, instance, values}: helm upgrade the instance with new allowlisted values (same chart version) and wait until UP.",
+    "rollout-restart": "{type, id, purpose, instance}: restart every StatefulSet and Deployment of the instance and wait until UP.",
+    "delete-pod": "{type, id, purpose, instance, pod}: delete one pod (see get pods) and wait until SonarQube is UP again.",
+    "scale": "{type, id, purpose, instance, workload, replicas}: scale a StatefulSet or Deployment of the instance (e.g. statefulset/ct-1-app).",
+    "get": "{type, id, purpose, instance, kind, describe}: kubectl get -o wide (or describe) of one kind in the instance's namespace; secrets are never shown.",
+    "logs": "{type, id, purpose, instance, pod}: the last 400 log lines of a pod, all containers.",
+    "uninstall": "{type, id, purpose, instance}: helm uninstall, delete the namespace and drop the database.",
+    "run-procedure": "{type, id, purpose, instance, procedure, substitutions, lines}: run a documented procedure (see procedures) with its <placeholders> filled in. Each instance's Helm release has the README's name (sonarqube or sonarqube-dce) in its own namespace; the release, fullname and namespace placeholders, and the README's -n sonarqube / sonarqube-dce, are set to the instance by the executor. It runs with a kubeconfig limited to the instance's namespace, next to the migration scripts. lines [first, last] runs only part of the block."
+  },
+  "scenario_kinds": {
+    "changed": "exercises exactly what the commit changed",
+    "fresh-install": "a first install from nothing, as a new user would",
+    "upgrade": "install the release with data, helm upgrade to head, check the data and the behaviour",
+    "values": "each value the change adds or changes, its default and unusual but valid settings",
+    "persistence": "write data, delete the pod or restart, read it back",
+    "render": "helm template output for combinations of values, checked against the change",
+    "edge-case": "invalid or conflicting values and the messages or schema errors they produce",
+    "docs-procedure": "follow a documented procedure or instruction and check its result",
+    "journey": "an end-to-end use of an area, also when it did not change"
+  },
+  "depth": {
+    "min_scenarios_per_change": 5,
+    "min_scenario_kinds_per_change": 3,
+    "min_session_minutes": 25,
+    "regression_areas_per_run": 2
+  },
+  "seed": {
+    "project": "ct-seed",
+    "name": "Change testing seed"
+  },
+  "action_server_port": 9900,
+  "first_instance_port": 10001,
+  "limits": {
+    "max_actions": 80,
+    "max_weight": 2,
+    "max_replicas": 3,
+    "max_request_bytes": 65536,
+    "max_output_bytes": 8000,
+    "startup_timeout_seconds": 900,
+    "max_context_bytes": 300000,
+    "max_prompt_data_bytes": 300000,
+    "max_diff_bytes_per_commit": 60000,
+    "max_ticket_bytes": 4000,
+    "history_runs": 30,
+    "max_installs": 12
+  },
+  "procedure_files": [
+    "postgresql-migration-scripts/postgresql-backup.sh",
+    "postgresql-migration-scripts/postgresql-migration-k8s.sh",
+    "gateway-api-migration-scripts/nginx-to-istio-migration.sh"
+  ],
+  "instance_placeholders": {
+    "release": [
+      "<release>",
+      "<release-name>",
+      "<yourReleaseName>"
+    ],
+    "fullname": [
+      "<fullname>"
+    ],
+    "namespace": [
+      "<namespace>"
+    ]
+  },
+  "readme_namespaces": [
+    "sonarqube",
+    "sonarqube-dce"
+  ]
+}
