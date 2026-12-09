@@ -34,6 +34,11 @@ You reach SonarQube on loopback, through the proxy in `HTTP_PROXY`, with `curl` 
 
 - `version: base` installs `release`, `head` the chart under test; `upgrade` moves a base instance to head
   on the same release and volumes, as an existing user would.
+- During a development cycle, head's CI values can pin older SonarQube images than `release` (the version
+  is bumped at release time). An instance installed at `base` then keeps the release's newer images when it
+  moves to head, and the upgrade result says which ones: the upgrade tests the chart change, never a
+  SonarQube downgrade. An older image in head's CI values or `appVersion` is not a bug of the change.
+- An instance's `url` includes its web context (`sonarWebContext`); call the API under it.
 - `profiles` are the starting values of each chart. On top of a profile you may set only the keys in
   `allowed_values` (dotted names, each with a type). Any other value is refused, because free values
   could change what runs on the cluster's nodes. If a change needs a value that is not allowlisted, test

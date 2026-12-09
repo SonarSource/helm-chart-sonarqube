@@ -151,6 +151,16 @@ def write_atomic(path, text):
         raise
 
 
+def write_private(path, text):
+    """A file only the runner user may read from the moment it exists (the agent shares the runner group)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.fchmod(descriptor, 0o600)  # an existing file keeps its mode on O_CREAT
+    with os.fdopen(descriptor, "w") as out:
+        out.write(text)
+
+
 def read_json(name):
     return json.loads((TRUSTED / name).read_text())
 
@@ -440,6 +450,38 @@ def repository_name(url):
     return "ct-" + re.sub(r"[^a-z0-9]+", "-", url.split("://", 1)[1].lower()).strip("-")[:50]
 
 
+def yaml_tags(text):
+    """The `tag:` scalars of a block-style values file (the CI values), by dotted path."""
+    tags, stack = {}, []
+    for line in text.splitlines():
+        match = re.match(r"^( *)([A-Za-z_][\w.-]*):[ \t]*(.*?)[ \t]*(?:#.*)?$", line)
+        if not match:
+            continue
+        indent, key, value = len(match[1]), match[2], match[3].strip("\"'")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        if key == "tag" and value:
+            tags[".".join([k for _, k in stack] + [key])] = value
+        stack.append((indent, key))
+    return tags
+
+
+def version_key(tag):
+    match = re.match(r"\d+(?:\.\d+)*", tag)
+    return tuple(int(n) for n in match[0].split(".")) if match else None
+
+
+def release_images(base, head):
+    """The release's image tags where head pins an older version: during a cycle master can lag the release
+    (2026.5.0 against 2026.5.6), and an upgrade would downgrade SonarQube on a database the release migrated."""
+    head_tags, kept = yaml_tags(head), {}
+    for path, tag in yaml_tags(base).items():
+        old, new = version_key(tag), version_key(head_tags.get(path, ""))
+        if old and new and new < old:
+            kept[path] = tag
+    return kept
+
+
 def snapshot_profiles(catalog, release):
     """Each version gets the profile file of its own commit: the release's CI values pin the release's images."""
     for chart, profiles in catalog["profiles"].items():
@@ -451,6 +493,8 @@ def snapshot_profiles(catalog, release):
             if release:
                 base = git("show", f"{safe_ref(release)}:{source}") if source else "{}\n"
                 (directory / f"{name}.base.yaml").write_text(base)
+                kept = release_images(base, repo_file(source).read_text()) if source else {}
+                (directory / f"{name}.release-images.yaml").write_text(json.dumps(nested(kept)) + "\n")
             (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
 
 
@@ -567,9 +611,7 @@ def make_password_pool(size):
     pool = [secrets.token_urlsafe(18) + "Aa1!" for _ in range(size)]
     for password in pool:
         print(f"::add-mask::{password}", flush=True)
-    SECRETS.parent.mkdir(parents=True, exist_ok=True)
-    SECRETS.write_text(json.dumps({"assigned": {}, "pool": pool}))
-    SECRETS.chmod(0o600)
+    write_private(SECRETS, json.dumps({"assigned": {}, "pool": pool}))
 
 
 def take_password(instance):
@@ -579,7 +621,7 @@ def take_password(instance):
     if not stored["pool"]:
         raise RuntimeError("no throwaway password left for this session")
     stored["assigned"][instance] = stored["pool"].pop(0)
-    SECRETS.write_text(json.dumps(stored))
+    write_private(SECRETS, json.dumps(stored))
     return stored["assigned"][instance]
 
 
@@ -667,8 +709,32 @@ class Instance:
         (directory / "instance.yaml").write_text(json.dumps(base))
         (directory / "values.yaml").write_text(json.dumps(nested(self.data["values"] if values is None else values)))
         profiles, profile = TRUSTED / "profiles" / self.env["chart"], self.data["profile"]
-        return [str(profiles / f"{profile}.{version or self.data['version']}.yaml"), str(profiles / f"{profile}.overlay.yaml"),
-                str(directory / "instance.yaml"), str(directory / "values.yaml")]
+        version = version or self.data["version"]
+        files = [str(profiles / f"{profile}.{version}.yaml")]
+        if version == "head" and self.from_release:
+            files.append(str(profiles / f"{profile}.release-images.yaml"))
+        return files + [str(profiles / f"{profile}.overlay.yaml"), str(directory / "instance.yaml"),
+                        str(directory / "values.yaml")]
+
+    @property
+    def from_release(self):
+        """Installed at the release: it keeps the release's images when head pins older ones."""
+        return self.data.get("installed_version", self.data["version"]) == "base"
+
+    def kept_images(self):
+        path = TRUSTED / "profiles" / self.env["chart"] / f"{self.data['profile']}.release-images.yaml"
+        return json.loads(path.read_text()) if self.from_release and path.exists() else {}
+
+    @property
+    def context(self):
+        """The web context the API answers under: "" at the root, or "/sonarqube"."""
+        profile = self.catalog["profiles"][self.env["chart"]][self.data["profile"]].get("values", {})
+        context = str({**profile, **self.data["values"]}.get("sonarWebContext") or "").strip().rstrip("/")
+        return context if context.startswith("/") else ""
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}{self.context}"
 
     @property
     def database(self):
@@ -722,9 +788,7 @@ class Instance:
                   "contexts": [{"name": "instance", "context": {"cluster": "kind", "user": "ct-procedure",
                                                                 "namespace": self.namespace}}]}
         path = TRUSTED / "instances" / self.id / "procedure.kubeconfig"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(config))
-        path.chmod(0o600)
+        write_private(path, json.dumps(config))
         return path
 
     def install_or_upgrade(self, verb, version=None, values=None):
@@ -805,7 +869,7 @@ def wait_until_up(instance, forwards, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if forwards.ensure(instance) and json.loads(api(instance.port, "/api/system/status")).get("status") == "UP":
+            if forwards.ensure(instance) and json.loads(api(instance.port, instance.context + "/api/system/status")).get("status") == "UP":
                 return True
         except (OSError, ValueError):
             forwards.stop(instance.id)
@@ -818,13 +882,13 @@ def secure_and_seed(instance, catalog):
     checks have data to look for from the start."""
     password = take_password(instance.id)
     if not instance.data.get("password_set"):
-        api(instance.port, "/api/users/change_password", auth="admin:admin",
+        api(instance.port, instance.context + "/api/users/change_password", auth="admin:admin",
             data=f"login=admin&previousPassword=admin&password={password}".encode())
         instance.data["password_set"] = True
         save_credentials()
     if not instance.data.get("seed"):
         seed = catalog["seed"]
-        api(instance.port, "/api/projects/create", auth=f"admin:{password}",
+        api(instance.port, instance.context + "/api/projects/create", auth=f"admin:{password}",
             data=f"project={seed['project']}&name={seed['name'].replace(' ', '+')}".encode())
         instance.data["seed"] = {"project": seed["project"]}
 
@@ -905,7 +969,13 @@ class Executor:
     def log_entries():
         if not ACTIONS_LOG.exists():
             return []
-        return [json.loads(line) for line in ACTIONS_LOG.read_text().splitlines() if line.strip()]
+        entries = []
+        for line in ACTIONS_LOG.read_text().splitlines():
+            try:
+                entries.append(json.loads(line))
+            except ValueError:  # the last line while record() is still writing it
+                continue
+        return entries
 
     def record(self, entry):
         with self.log_lock:
@@ -1054,7 +1124,8 @@ class Executor:
             number = self.state["next"]
             self.state["next"] += 1
             data = {"id": f"{action['environment']}-{number}", "number": number, "environment": action["environment"],
-                    "version": action["version"], "profile": action["profile"], "values": action["values"],
+                    "version": action["version"], "installed_version": action["version"],
+                    "profile": action["profile"], "values": action["values"],
                     "port": catalog["first_instance_port"] + number - 1, "installed_at": now()}
             self.state["instances"][data["id"]] = data
             self.pending.pop(action["id"], None)  # counted from the state from now on
@@ -1070,7 +1141,7 @@ class Executor:
             output += "\n" + instance.objects("pods") + "\n" + self.discard(instance)
             return "failed", output, {"instance": data["id"]}
         status, output = self.settle(instance, output)
-        return status, output, {"instance": data["id"], "url": f"http://127.0.0.1:{data['port']}"}
+        return status, output, {"instance": data["id"], "url": instance.url}
 
     def discard(self, instance):
         """A failed install is removed at once, so it never holds the cluster's capacity."""
@@ -1097,7 +1168,11 @@ class Executor:
             instance.values_files()  # put the files back as the release still runs them
             return "failed", result.stdout + result.stderr + "\n" + instance.objects("pods"), {}
         instance.data.update(version=version, values=values)
-        return (*self.settle(instance, result.stdout + result.stderr), {})
+        output = result.stdout + result.stderr
+        if version == "head" and instance.kept_images():
+            output = (f"kept the release's images, which are newer than head's: {json.dumps(instance.kept_images())}\n"
+                      + output)
+        return (*self.settle(instance, output), {})
 
     def run_rollout_restart(self, _action, instance):
         outputs = []
@@ -1147,7 +1222,7 @@ class Executor:
     def instances(self):
         with self.lock:
             snapshot = [dict(data) for data in self.state["instances"].values()]
-        return [data | {"url": f"http://127.0.0.1:{data['port']}"} for data in snapshot]
+        return [data | {"url": Instance(self.catalog, data).url} for data in snapshot]
 
 
 # ---- the action server --------------------------------------------------------------------------
@@ -1408,7 +1483,8 @@ def render_summary(report, context, failure=None):
     lines.append(f"Active session: {review.get('active_minutes')} min, {review.get('actions', 0)} actions "
                  f"({review.get('rejected_actions', 0)} rejected).")
     published = [c for c in report.get("changes", []) if c.get("verdict") != "set-aside"]
-    set_aside = len(report.get("changes", [])) - len(published) + int(report.get("set_aside_for_private_review") or 0)
+    # The tester counts each item and also marks its change set-aside: count each once.
+    set_aside = max(len(report.get("changes", [])) - len(published), int(report.get("set_aside_for_private_review") or 0))
     if published:
         lines += change_rows(published, context)
     if report.get("bugs"):

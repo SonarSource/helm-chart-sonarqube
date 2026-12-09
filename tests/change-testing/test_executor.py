@@ -956,3 +956,92 @@ def test_commits_already_in_the_release_are_marked(repo):
     assert fixed in shipped
     assert new not in shipped
     assert fork not in shipped
+
+
+def test_an_instance_with_a_web_context_is_reached_under_it(running, monkeypatch):
+    entry = running.run({"id": "i1", "type": "install", "environment": "sonarqube", "version": "head",
+                         "profile": "minimal", "values": {"sonarWebContext": "/sonarqube"}})
+    assert entry["status"] == "ok, SonarQube is UP"
+    assert entry["url"] == "http://127.0.0.1:10001/sonarqube"
+    assert running.api_calls == ["/sonarqube/api/users/change_password", "/sonarqube/api/projects/create"]
+    assert running.instances()[0]["url"] == "http://127.0.0.1:10001/sonarqube"
+
+
+@pytest.mark.parametrize("context, expected", [("", ""), ("/", ""), ("/sonarqube", "/sonarqube"),
+                                               ("/sonarqube/", "/sonarqube")])
+def test_the_web_context_is_normalised(context, expected):
+    assert ct.Instance(CATALOG, instance_data(values={"sonarWebContext": context})).context == expected
+
+
+def test_readiness_polls_the_status_under_the_web_context(monkeypatch):
+    paths = []
+    monkeypatch.setattr(ct, "api", lambda port, path, **_: paths.append(path) or '{"status": "UP"}')
+    forwards = type("Forwards", (), {"ensure": lambda self, instance: True})()
+    instance = ct.Instance(CATALOG, instance_data(values={"sonarWebContext": "/sonarqube"}))
+    assert ct.wait_until_up(instance, forwards, 5)
+    assert paths == ["/sonarqube/api/system/status"]
+
+
+DCE_RELEASE_VALUES = """searchNodes:
+  image:
+    repository: "sonarsource/sonarqube"
+    tag: "2026.5.6-master-datacenter-search"  # pinned
+ApplicationNodes:
+  image:
+    tag: "2026.5.6-master-datacenter-app"
+agentOrchestrator:
+  image:
+    tag: "0.0.0"
+"""
+
+
+def test_upgrades_from_the_release_keep_its_newer_images(repo):
+    head = DCE_RELEASE_VALUES.replace("2026.5.6", "2026.5.0")
+    assert ct.release_images(DCE_RELEASE_VALUES, head) == {
+        "searchNodes.image.tag": "2026.5.6-master-datacenter-search",
+        "ApplicationNodes.image.tag": "2026.5.6-master-datacenter-app"}
+    assert ct.release_images(DCE_RELEASE_VALUES.replace("2026.5.6", "2026.5.0"), DCE_RELEASE_VALUES) == {}
+    assert ct.release_images('image:\n  tag: "26.9.0.129388-master-community"\n',
+                             'image:\n  tag: "26.12.0.136340-1-community"\n') == {}
+
+
+def test_only_instances_installed_at_the_release_keep_its_images(repo):
+    profiles = ct.TRUSTED / "profiles" / "sonarqube-dce"
+    profiles.mkdir(parents=True)
+    kept = ct.release_images(DCE_RELEASE_VALUES, DCE_RELEASE_VALUES.replace("2026.5.6", "2026.5.0"))
+    (profiles / "small.release-images.yaml").write_text(json.dumps(ct.nested(kept)))
+    upgraded = ct.Instance(CATALOG, {**instance_data(number=1, environment="sonarqube-dce", version="head"),
+                                     "installed_version": "base"})
+    assert str(profiles / "small.release-images.yaml") in upgraded.values_files()
+    assert upgraded.kept_images()["searchNodes"]["image"]["tag"] == "2026.5.6-master-datacenter-search"
+    fresh = ct.Instance(CATALOG, instance_data(number=2, environment="sonarqube-dce", version="head"))
+    assert str(profiles / "small.release-images.yaml") not in fresh.values_files()
+    assert fresh.kept_images() == {}
+    running_release = ct.Instance(CATALOG, instance_data(number=3, environment="sonarqube-dce", version="base"))
+    assert str(profiles / "small.release-images.yaml") not in running_release.values_files()
+
+
+def test_private_files_are_never_readable_by_the_group(repo):
+    path = repo / "private.json"
+    path.write_text("old")
+    path.chmod(0o644)
+    ct.write_private(path, "token")
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text() == "token"
+    ct.make_password_pool(2)
+    assert ct.SECRETS.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_half_written_log_line_is_skipped(repo):
+    ct.ACTIONS_LOG.parent.mkdir(parents=True)
+    ct.ACTIONS_LOG.write_text('{"id": "a", "status": "ok"}\n{"id": "b", "sta')
+    assert ct.Executor.log_entries() == [{"id": "a", "status": "ok"}]
+
+
+def test_a_set_aside_item_is_counted_once():
+    shas = ["b" * 40]
+    report = {"summary": "", "set_aside_for_private_review": 1, "limitations": [], "leads_for_next_time": [],
+              "bugs": [], "changes": [{"commit": shas[0], "area": "monitoring", "verdict": "set-aside",
+                                       "coverage": "", "scenarios": []}]}
+    summary = ct.render_summary(ct.review_report(report, context_of(*shas), CATALOG, LOG), context_of(*shas))
+    assert "1 item(s) were set aside" in summary
