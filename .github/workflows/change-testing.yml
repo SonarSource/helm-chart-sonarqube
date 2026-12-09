@@ -16,6 +16,12 @@ name: Change testing
 #   bugs only, and the session is checked for throwaway passwords before it is uploaded.
 
 on:
+  # TEMPORARY: lets the PR run the workflow end to end before it reaches master. Remove before merging.
+  pull_request:
+    paths:
+      - .github/workflows/change-testing.yml
+      - .github/change-testing/**
+      - tests/change-testing/**
   workflow_dispatch:
     inputs:
       base:
