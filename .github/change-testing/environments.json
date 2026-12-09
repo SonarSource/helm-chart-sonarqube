@@ -326,7 +326,7 @@
     "get": "{type, id, purpose, instance, kind, describe}: kubectl get -o wide (or describe) of one kind in the instance's namespace; secrets are never shown.",
     "logs": "{type, id, purpose, instance, pod}: the last 400 log lines of a pod, all containers.",
     "uninstall": "{type, id, purpose, instance}: helm uninstall, delete the namespace and drop the database.",
-    "run-procedure": "{type, id, purpose, instance, procedure, substitutions, lines}: run a documented procedure (see procedures) with its <placeholders> filled in. The instance's release and namespace placeholders, and the README's -n sonarqube / sonarqube-dce, are set to the instance by the executor. It runs with a kubeconfig limited to the instance's namespace, next to the migration scripts. lines [first, last] runs only part of the block."
+    "run-procedure": "{type, id, purpose, instance, procedure, substitutions, lines}: run a documented procedure (see procedures) with its <placeholders> filled in. Each instance's Helm release has the README's name (sonarqube or sonarqube-dce) in its own namespace; the release, fullname and namespace placeholders, and the README's -n sonarqube / sonarqube-dce, are set to the instance by the executor. It runs with a kubeconfig limited to the instance's namespace, next to the migration scripts. lines [first, last] runs only part of the block."
   },
   "scenario_kinds": {
     "changed": "exercises exactly what the commit changed",
@@ -374,7 +374,9 @@
     "release": [
       "<release>",
       "<release-name>",
-      "<yourReleaseName>",
+      "<yourReleaseName>"
+    ],
+    "fullname": [
       "<fullname>"
     ],
     "namespace": [

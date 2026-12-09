@@ -180,7 +180,7 @@ def test_the_temporary_file_is_never_a_planted_name(repo):
         (repo / ct.WORK / f".credentials.json.{pid}.tmp").symlink_to(target)
     ct.write_atomic(ct.CREDENTIALS, "{}")
     assert target.read_text() == "trusted"
-    assert oct((repo / ct.CREDENTIALS).stat().st_mode & 0o777) == "0o644"
+    assert oct((repo / ct.CREDENTIALS).stat().st_mode & 0o777) == "0o640"
 
 
 def test_no_history_without_a_token_or_when_it_cannot_be_read(monkeypatch):
@@ -274,7 +274,8 @@ def test_an_instance_gets_its_own_namespace_database_and_release_name(repo):
     instance = ct.Instance(CATALOG, instance_data(values={"terminationGracePeriodSeconds": 60}))
     files = instance.values_files()
     assert instance.namespace == "ct-3"
-    assert instance.release == "ct-3"
+    assert instance.release == "sonarqube"
+    assert instance.fullname == "ct-3"
     assert instance.database == "ct_3"
     assert json.loads(Path(files[2]).read_text())["jdbcOverwrite"]["jdbcUrl"].endswith("/ct_3")
     assert json.loads(Path(files[3]).read_text()) == {"terminationGracePeriodSeconds": 60}
@@ -355,7 +356,7 @@ def test_install_upgrade_and_reads_use_the_instance_namespace(repo, monkeypatch)
     instance.objects("pods")
     instance.logs("ct-4-0")
     instance.uninstall()
-    assert cluster.ran("install ct-4")
+    assert cluster.ran("install sonarqube ")
     assert cluster.ran("logs -n ct-4 ct-4-0")
     assert cluster.ran("delete namespace ct-4")
 
@@ -561,7 +562,7 @@ def test_an_install_secures_and_seeds_the_instance(running):
 
 
 def test_a_failed_install_reports_the_pods(running):
-    running.cluster.answers["install ct-1"] = done(returncode=1, stderr="timed out")
+    running.cluster.answers["install sonarqube "] = done(returncode=1, stderr="timed out")
     entry = running.run({"id": "i1", "type": "install", "environment": "sonarqube", "version": "head",
                          "profile": "minimal", "values": {}})
     assert entry["status"] == "failed"
@@ -569,14 +570,14 @@ def test_a_failed_install_reports_the_pods(running):
 
 
 @pytest.mark.parametrize("action, expected", [
-    ({"type": "upgrade", "values": {}}, "upgrade ct-1"),
-    ({"type": "set-values", "values": {"terminationGracePeriodSeconds": 5}}, "upgrade ct-1"),
+    ({"type": "upgrade", "values": {}}, "upgrade sonarqube "),
+    ({"type": "set-values", "values": {"terminationGracePeriodSeconds": 5}}, "upgrade sonarqube "),
     ({"type": "rollout-restart"}, "rollout restart -n ct-1 statefulset.apps/ct-1"),
     ({"type": "delete-pod", "pod": "ct-1-0"}, "delete pod -n ct-1 ct-1-0"),
     ({"type": "scale", "workload": "statefulset.apps/ct-1", "replicas": 2}, "--replicas=2"),
     ({"type": "get", "kind": "pods"}, "get pods -n ct-1"),
     ({"type": "logs", "pod": "ct-1-0"}, "logs -n ct-1 ct-1-0"),
-    ({"type": "uninstall"}, "uninstall ct-1"),
+    ({"type": "uninstall"}, "uninstall sonarqube -n ct-1"),
     ({"type": "run-procedure", "command": "helm status ct-1"}, "helm status ct-1"),
 ])
 def test_each_action_runs_against_its_instance(running, action, expected):
@@ -877,12 +878,12 @@ def test_teardown_keeps_a_public_action_summary_without_purposes_or_outputs(repo
 
 def test_a_failed_upgrade_leaves_the_instance_at_its_version(running):
     instance = installed(running)
-    running.cluster.answers["upgrade ct-1"] = done(returncode=1, stderr="timed out")
+    running.cluster.answers["upgrade sonarqube "] = done(returncode=1, stderr="timed out")
     entry = running.run({"id": "u1", "type": "upgrade", "instance": instance, "values": {"terminationGracePeriodSeconds": 5}})
     assert entry["status"] == "failed"
     assert running.state["instances"][instance]["version"] == "base"
     assert running.state["instances"][instance]["values"] == {}
-    del running.cluster.answers["upgrade ct-1"]
+    del running.cluster.answers["upgrade sonarqube "]
     assert running.run({"id": "u2", "type": "upgrade", "instance": instance, "values": {}})["status"].startswith("ok")
     assert running.state["instances"][instance]["version"] == "head"
 
@@ -905,8 +906,8 @@ def test_readme_release_names_are_the_instance_release():
     fixed = ct.instance_placeholders(CATALOG, instance)
     procedure = {"id": "README.md#3", "code": "helm upgrade <yourReleaseName> sonarqube/sonarqube -n <namespace>",
                  "placeholders": ["<namespace>", "<yourReleaseName>"]}
-    assert ct.procedure_command(procedure, {}, None, fixed) == "helm upgrade ct-2 sonarqube/sonarqube -n ct-2"
-    with pytest.raises(ct.PlanError, match="is always ct-2"):
+    assert ct.procedure_command(procedure, {}, None, fixed) == "helm upgrade sonarqube sonarqube/sonarqube -n ct-2"
+    with pytest.raises(ct.PlanError, match="is always sonarqube"):
         ct.procedure_command(procedure, {"<yourReleaseName>": "other"}, None, fixed)
 
 
@@ -938,8 +939,9 @@ def test_a_missing_procedure_document_stops_the_snapshot(repo):
     for script in CATALOG["procedure_files"]:
         (repo / script).parent.mkdir(parents=True, exist_ok=True)
         (repo / script).write_text("#!/bin/sh\n")
+    args = type("Args", (), {"release": "", "skip_charts": True})()
     with pytest.raises(SystemExit, match="does not exist"):
-        ct.cmd_snapshot(type("Args", (), {"release": "", "skip_charts": True})())
+        ct.cmd_snapshot(args)
 
 
 def test_commits_already_in_the_release_are_marked(repo):

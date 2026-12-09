@@ -142,7 +142,7 @@ def write_atomic(path, text):
     # mkstemp creates the file with O_EXCL under a random name: it never opens an existing name or a link.
     descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        os.fchmod(descriptor, 0o644)  # the agent reads it through the workspace's shared group
+        os.fchmod(descriptor, 0o640)  # owner and group: the agent reads it through the workspace's shared group
         with os.fdopen(descriptor, "w") as out:
             out.write(text)
         os.replace(temporary, path)
@@ -440,25 +440,21 @@ def repository_name(url):
     return "ct-" + re.sub(r"[^a-z0-9]+", "-", url.split("://", 1)[1].lower()).strip("-")[:50]
 
 
-def cmd_snapshot(args):
-    catalog = load_catalog()
-    if not args.skip_charts:
-        export_charts("HEAD", TRUSTED / "charts" / "head")
-        if args.release:
-            export_charts(args.release, TRUSTED / "charts" / "base")
-        # The agent renders with helm template itself, from its own copy.
-        shutil.copytree(TRUSTED / "charts", WORK / "charts", dirs_exist_ok=True)
+def snapshot_profiles(catalog, release):
+    """Each version gets the profile file of its own commit: the release's CI values pin the release's images."""
     for chart, profiles in catalog["profiles"].items():
+        directory = TRUSTED / "profiles" / chart
+        directory.mkdir(parents=True, exist_ok=True)
         for name, profile in profiles.items():
-            directory = TRUSTED / "profiles" / chart
-            directory.mkdir(parents=True, exist_ok=True)
-            # Each version gets the profile file of its own commit: the release's CI values pin the release's images.
-            head = repo_file(profile["file"]).read_text() if profile.get("file") else "{}\n"
-            (directory / f"{name}.head.yaml").write_text(head)
-            if args.release:
-                base = git("show", f"{safe_ref(args.release)}:{profile['file']}") if profile.get("file") else "{}\n"
+            source = profile.get("file")
+            (directory / f"{name}.head.yaml").write_text(repo_file(source).read_text() if source else "{}\n")
+            if release:
+                base = git("show", f"{safe_ref(release)}:{source}") if source else "{}\n"
                 (directory / f"{name}.base.yaml").write_text(base)
             (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
+
+
+def snapshot_procedures(catalog):
     files = TRUSTED / "procedure-files"
     files.mkdir(parents=True, exist_ok=True)
     for script in catalog["procedure_files"]:
@@ -471,7 +467,19 @@ def cmd_snapshot(args):
         for index, block in enumerate(code_blocks(source.read_text()), start=1):
             procedures.append({"id": f"{doc}#{index}", **block,
                                "placeholders": sorted(set(PLACEHOLDER.findall(block["code"])))})
-    export(PROCEDURES, procedures)
+    return procedures
+
+
+def cmd_snapshot(args):
+    catalog = load_catalog()
+    if not args.skip_charts:
+        export_charts("HEAD", TRUSTED / "charts" / "head")
+        if args.release:
+            export_charts(args.release, TRUSTED / "charts" / "base")
+        # The agent renders with helm template itself, from its own copy.
+        shutil.copytree(TRUSTED / "charts", WORK / "charts", dirs_exist_ok=True)
+    snapshot_profiles(catalog, args.release)
+    export(PROCEDURES, snapshot_procedures(catalog))
     (WORK / "out").mkdir(parents=True, exist_ok=True)
 
 
@@ -638,7 +646,10 @@ class Instance:
     id = property(lambda self: self.data["id"])
     port = property(lambda self: self.data["port"])
     namespace = property(lambda self: f"ct-{self.data['number']}")
-    release = property(lambda self: f"ct-{self.data['number']}")
+    # The README's own release name (sonarqube, sonarqube-dce): release names only need to be unique within a
+    # namespace, and each instance has its own, so documented commands that name the release work as written.
+    release = property(lambda self: self.env["chart"])
+    fullname = property(lambda self: f"ct-{self.data['number']}")
 
     def chart_path(self, version):
         return str(TRUSTED / "charts" / version / "charts" / self.env["chart"])
@@ -648,7 +659,7 @@ class Instance:
         directory.mkdir(parents=True, exist_ok=True)
         database = self.catalog["database"]
         # What every instance needs: its own database on the shared Postgres, and a predictable name.
-        base = {"fullnameOverride": self.release,
+        base = {"fullnameOverride": self.fullname,
                 "jdbcOverwrite": {"enabled": True,
                                   "jdbcUrl": f"jdbc:postgresql://{database['host']}:5432/{self.database}",
                                   "jdbcUsername": database["user"], "jdbcSecretName": database["secret"],
@@ -829,6 +840,7 @@ def in_namespace(command, readme_namespaces, namespace):
 def instance_placeholders(catalog, instance):
     names = catalog.get("instance_placeholders", {})
     return {**{p: instance.release for p in names.get("release", [])},
+            **{p: instance.fullname for p in names.get("fullname", [])},
             **{p: instance.namespace for p in names.get("namespace", [])}}
 
 
