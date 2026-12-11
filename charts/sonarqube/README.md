@@ -16,13 +16,13 @@ Please note that this chart only supports SonarQube Server Developer and Enterpr
 
 | Component | Image | Default tag |
 | --------- | ----- | ----------- |
-| SonarQube Server | `sonarqube` | `2026.5.0` |
+| SonarQube Server | `sonarqube` | `2026.6.0` |
 | SonarQube Community Build | `sonarqube` | `26.12.0.136340` |
 | MCP Server | `sonarsource/sonarqube-mcp` | `2026.6.0` |
-| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.5.2` |
-| Hunter Agent | `sonarsource/sonarqube-hunter-agent` | `2026.5.2` |
-| Remediation Agent | `sonarsource/sonarqube-remediation-agent` | `2026.5.1` |
-| Vortex | `sonarsource/sonar-vortex` | `2026.5.0` |
+| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.6.0` |
+| Hunter Agent | `sonarsource/sonarqube-hunter-agent` | `2026.6.0` |
+| Remediation Agent | `sonarsource/sonarqube-remediation-agent` | `2026.6.0` |
+| Vortex | `sonarsource/sonar-vortex` | `2026.6.0` |
 
 ## Kubernetes and Openshift Compatibility
 
@@ -719,7 +719,7 @@ agentOrchestrator:
       ephemeral-storage: 10Gi
 ```
 
-`emptyDir` survives a container restart and is deleted when its pod is removed. Keep temporary storage private to each pod. This example changes disk resources only; the chart-default Hunter Agent `2026.5.2` and Remediation Agent `2026.5.1` runtime images still enforce repository caps of 1,000,000,000 bytes and 100,000 entries. Increasing orchestrator admission limits and disk resources does not change those runtime caps.
+`emptyDir` survives a container restart and is deleted when its pod is removed. Keep temporary storage private to each pod. This example changes disk resources only; the chart-default Hunter Agent `2026.6.0` and Remediation Agent `2026.6.0` runtime images still enforce repository caps of 1,000,000,000 bytes and 100,000 entries. Increasing orchestrator admission limits and disk resources does not change those runtime caps.
 
 **Minimal configuration example:**
 
@@ -1241,7 +1241,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `vortexAnalysis.enabled`                        | Deploy Vortex and set `sonar.vortex.analysis.url` on the app nodes. When unset, defaults to `true` if `remediationAgent.enabled` is `true` | `null`                                                                 |
 | `vortexAnalysis.image.repository`               | Vortex image repository (required when enabled)                                                         | `"sonarsource/sonar-vortex"`                                           |
-| `vortexAnalysis.image.tag`                      | Vortex image tag | `"2026.5.0"` |
+| `vortexAnalysis.image.tag`                      | Vortex image tag | `"2026.6.0"` |
 | `vortexAnalysis.image.pullPolicy`               | Vortex image pull policy                                                                                | `IfNotPresent`                                                         |
 | `vortexAnalysis.image.pullSecret`               | imagePullSecret for the Vortex image                                                                    | `nil`                                                                  |
 | `vortexAnalysis.image.pullSecrets`              | imagePullSecrets for the Vortex image                                                                   | `nil`                                                                  |
@@ -1328,16 +1328,16 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `<hunterAgent\|remediationAgent>.serviceAccount.automountToken`  | Automount the ServiceAccount token into the pod; needed for IRSA                                                                          | `false`                                                                        |
 | `<hunterAgent\|remediationAgent>.serviceAccount.annotations`     | Annotations for that ServiceAccount (e.g. an IRSA role ARN)                                                                              | `{}`                                                                           |
 | `agentOrchestrator.image.repository`                                  | Agent Orchestrator image repository (required when enabled)                                                                              | `"sonarsource/sonarqube-agent-orchestrator"`                                   |
-| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.5.2"` |
+| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.6.0"` |
 | `agentOrchestrator.image.pullPolicy`                                  | Agent Orchestrator image pull policy                                                                                                     | `IfNotPresent`                                                                 |
 | `agentOrchestrator.image.pullSecrets`                                 | imagePullSecrets for the orchestrator image                                                                                              | `nil`                                                                          |
 | `hunterAgent.image.repository`                                        | Hunter Agent image repository (required when enabled)                                                                                    | `"sonarsource/sonarqube-hunter-agent"`                                         |
-| `hunterAgent.image.tag`                                               | Hunter Agent image tag                                                                                                                   | `"2026.5.2"` |
+| `hunterAgent.image.tag`                                               | Hunter Agent image tag                                                                                                                   | `"2026.6.0"` |
 | `hunterAgent.image.pullPolicy`                                        | Hunter Agent image pull policy                                                                                                           | `IfNotPresent`                                                                 |
 | `hunterAgent.image.pullSecret`                                        | imagePullSecret for the Hunter Agent image                                                                                               | `nil`                                                                          |
 | `hunterAgent.image.pullSecrets`                                       | imagePullSecrets for the Hunter Agent image                                                                                              | `nil`                                                                          |
 | `remediationAgent.image.repository`                                   | Remediation Agent image repository (required when enabled)                                                                               | `"sonarsource/sonarqube-remediation-agent"`                                    |
-| `remediationAgent.image.tag`                                          | Remediation Agent image tag                                                                                                              | `"2026.5.1"` |
+| `remediationAgent.image.tag`                                          | Remediation Agent image tag                                                                                                              | `"2026.6.0"` |
 | `remediationAgent.image.pullPolicy`                                   | Remediation Agent image pull policy                                                                                                      | `IfNotPresent`                                                                 |
 | `remediationAgent.image.pullSecret`                                   | imagePullSecret for the Remediation Agent image                                                                                          | `nil`                                                                          |
 | `remediationAgent.image.pullSecrets`                                  | imagePullSecrets for the Remediation Agent image                                                                                         | `nil`                                                                          |
@@ -1386,7 +1386,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `agentOrchestrator.autoscaling.behavior`                              | Raw `autoscaling/v2` HPA `behavior:` pass-through                                                                                         | `scaleDown.stabilizationWindowSeconds: 300`                                    |
 | `agentOrchestrator.autoscaling.manageReplicas`                        | Set `false` to always omit `replicas` once autoscaling is enabled, even on the first apply — needed for GitOps tooling (Argo CD, Flux)         | `true`                                                                         |
 | `<hunterAgent\|remediationAgent>.image.repository`               | Agent image repository (required when the agent is enabled)                                                                              | `"sonarsource/sonarqube-hunter-agent"` / `"sonarsource/sonarqube-remediation-agent"` |
-| `<hunterAgent\|remediationAgent>.image.tag`                      | Agent image tag                                                                                                                          | Hunter: `"2026.5.2"`; Remediation: `"2026.5.1"` |
+| `<hunterAgent\|remediationAgent>.image.tag`                      | Agent image tag                                                                                                                          | Hunter: `"2026.6.0"`; Remediation: `"2026.6.0"` |
 | `<hunterAgent\|remediationAgent>.image.pullPolicy`               | Agent image pull policy                                                                                                                  | `IfNotPresent`                                                                 |
 | `<hunterAgent\|remediationAgent>.port`                           | Agent container / Service port                                                                                                           | `8090`                                                                         |
 | `<hunterAgent\|remediationAgent>.replicaCount`                   | Agent replica count (`>1` enables L4 429 re-routing across replicas)                                                                     | `1`                                                                            |

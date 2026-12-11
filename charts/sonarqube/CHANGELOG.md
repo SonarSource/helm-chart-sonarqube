@@ -2,13 +2,14 @@
 All changes to this chart will be documented in this file.
 
 ## [2026.6.1000]
+* Upgrade SonarQube Server to 2026.6.0
+* Update Agent Orchestrator, Hunter Agent, Remediation Agent and Vortex to 2026.6.0
 * Update MCP image to `sonarsource/sonarqube-mcp:2026.6.0`
 * With a web context, route the MCP OAuth discovery path `/.well-known/oauth-authorization-server/<web context>` in every Ingress host whose path is not `/` or `/*`, and in the default HTTPRoute rule
 * Render `terminationGracePeriodSeconds` on the SonarQube pod. It is now unset by default (Kubernetes default of 30s) and accepts 0 or more. If you set it explicitly, or upgrade with `--reuse-values` from a chart that still has the old default of 60, the pod restarts once on upgrade
 * Support private CA imports in the Agent Orchestrator while keeping its default read-only root filesystem
 * Install gVisor releases from 20260721 on from their `gvisor.tar.bz2` archive, with `gvisor-bin/` next to `runsc`. Upgrade the default gVisor release to 20261116 and the gVisor installer image to `alpine:3.24.4` (pinned digest), which unpacks the archive. `gvisor.installer.runscVersion` must now be a gVisor release such as `20261116` or `20261116.0`
 * Use `/opt/sonarqube` for all installation paths when `sonarqubeFolder` is empty or null. Preserve nonempty custom paths
-* Update Agent Orchestrator and Hunter Agent to 2026.5.2, and Remediation Agent to 2026.5.1
 * Add `AZURE` and `GCS` storage settings for the Agent Orchestrator and Vortex: `storage.azure.container`, `storage.azure.connectionString`, `storage.gcs.projectId` and `storage.gcs.credentialsJson`. `vortexAnalysis.storage.region` is now required only for `S3`, and `vortexAnalysis.storage.bucket` is not required for `AZURE`. `AZURE` requires `storage.azure.container` and either `storage.azure.connectionString` or `storage.existingSecret`
 * Upgrade the Agent Egress Proxy to Squid 7.7 with a pinned multi-arch image digest. Preserve Squid 6.x image overrides
 * Improve the gVisor installer's cleanup of its temporary files on the node

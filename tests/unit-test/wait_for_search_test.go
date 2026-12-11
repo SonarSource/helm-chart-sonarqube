@@ -46,7 +46,7 @@ func TestWaitForSearchWaitsForReadyEndpoint(t *testing.T) {
 	})
 	waitFor := findInitContainerByName(deployment.Spec.Template.Spec.InitContainers, "wait-for-search")
 	require.NotNil(t, waitFor)
-	assert.Equal(t, "sonarqube:2026.5.0-datacenter-app", waitFor.Image)
+	assert.Equal(t, "sonarqube:2026.6.0-datacenter-app", waitFor.Image)
 	require.GreaterOrEqual(t, len(waitFor.Command), 3)
 	script := waitFor.Command[2]
 	assert.Contains(t, script, `host="sonarqube-dce-sonarqube-dce-search"`)
@@ -117,5 +117,5 @@ func TestWaitForSearchIgnoresInitContainerImageOverride(t *testing.T) {
 	})
 	waitFor := findInitContainerByName(deployment.Spec.Template.Spec.InitContainers, "wait-for-search")
 	require.NotNil(t, waitFor)
-	assert.Equal(t, "sonarqube:2026.5.0-datacenter-app", waitFor.Image)
+	assert.Equal(t, "sonarqube:2026.6.0-datacenter-app", waitFor.Image)
 }
