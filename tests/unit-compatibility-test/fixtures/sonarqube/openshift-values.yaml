@@ -150,7 +150,7 @@ spec:
     spec:
       initContainers:
         - name: wait-for-sonarqube
-          image: sonarqube:2026.5.0-enterprise
+          image: sonarqube:2026.6.0-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -233,7 +233,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: openshift-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.5.0-enterprise"
+    app.kubernetes.io/version: "2026.6.0-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -258,7 +258,7 @@ spec:
       initContainers:
       containers:
         - name: sonarqube
-          image: sonarqube:2026.5.0-enterprise
+          image: sonarqube:2026.6.0-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -405,7 +405,7 @@ spec:
   automountServiceAccountToken: false
   containers:
     - name: openshift-values.yaml-ui-test
-      image: "sonarqube:2026.5.0-enterprise"
+      image: "sonarqube:2026.6.0-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['curl']
       args: [
