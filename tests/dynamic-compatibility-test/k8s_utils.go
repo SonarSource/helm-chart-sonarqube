@@ -112,7 +112,7 @@ func CheckSonarQubeUpAndRunning(t *testing.T, kubectlOptions *k8s.KubectlOptions
 
 	retries := 15
 	sleep := 5 * time.Second
-	endpoint := fmt.Sprintf("http://%s/api/system/status", tunnel.Endpoint())
+	endpoint := fmt.Sprintf("http://%s/api/system/status", tunnel.Endpoint()) // NOSONAR: tunnel.Endpoint() is always localhost (kubectl port-forward), plain HTTP to loopback is not a clear-text exposure
 	tlsConfig := tls.Config{}
 	http_helper.HttpGetWithRetryWithCustomValidation(
 		t,
