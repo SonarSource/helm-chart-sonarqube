@@ -6,7 +6,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-admin-password
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 type: Opaque
@@ -37,7 +37,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 type: Opaque
@@ -56,7 +56,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 data:
@@ -70,7 +70,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 data:
@@ -117,7 +117,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 data:
@@ -131,7 +131,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 spec:
@@ -153,7 +153,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
     app.kubernetes.io/name: sonar-web-context-deployment-deprecated-values.yaml
@@ -161,7 +161,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: sonar-web-context-deployment-deprecated-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.1.9-enterprise"
+    app.kubernetes.io/version: "2026.1.10-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -174,10 +174,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 312bd0da0211c4036b574beb65c6744575ba603d082736074781b4103ce102f1
-        checksum/init-sysctl: 1ed93dd7da814083ee7cf5b1521cb0b18a67abe05c855dc22b9a4a3d6f78a34a
-        checksum/plugins: 3d96951e3682b7b9d8c36a21009ca181db41b5c558ac143d26dad912f39d1b94
-        checksum/secret: 9fea045921b3ea00c22ee77ee294b4586ef593e310b022685aba331a7830ccd7
+        checksum/config: 7301a92a260f8edf03d0d513c4fcaec6d192e81b0cd5def51284e5a13c76d268
+        checksum/init-sysctl: af7785d5c1e658ece6f853927dff06c090584eacb841752c9bf8bb840643a798
+        checksum/plugins: 3ed4a4d8012798b8fcb361155050b6359e77d17bafeb01b205461224d49c6897
+        checksum/secret: 06006742650b4447f07bac16c5a66a93d29399374bc3e2ef16b703969c8d054a
       labels:
         app: sonarqube
         release: sonar-web-context-deployment-deprecated-values.yaml
@@ -187,7 +187,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -206,7 +206,7 @@ spec:
               value: ""
       containers:
         - name: sonarqube
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -223,7 +223,7 @@ spec:
               memory: 2048M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.1.9
+              value: 2026.1.10
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -322,7 +322,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 spec:
@@ -349,14 +349,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: sonar-web-context-deployment-deprecated-values.yaml-ui-test
-      image: "sonarqube:2026.1.9-enterprise"
+      image: "sonarqube:2026.1.10-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['wget']
       args: [
@@ -386,7 +386,7 @@ metadata:
   name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-change-admin-password-hook
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: sonar-web-context-deployment-deprecated-values.yaml
     heritage: Helm
   annotations:
@@ -398,7 +398,7 @@ spec:
       name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-change-admin-password-hook
       labels:
         app: sonarqube
-        chart: sonarqube-2026.1.9
+        chart: sonarqube-2026.1.10
         release: sonar-web-context-deployment-deprecated-values.yaml
         heritage: Helm
       annotations:
@@ -409,7 +409,7 @@ spec:
       serviceAccountName: default
       containers:
       - name: sonar-web-context-deployment-deprecated-values.yaml-sonarqube-change-default-admin-password
-        image: sonarqube:2026.1.9-enterprise
+        image: sonarqube:2026.1.10-enterprise
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
