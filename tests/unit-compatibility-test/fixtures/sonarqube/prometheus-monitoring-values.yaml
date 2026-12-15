@@ -303,7 +303,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: sonarqube
-  namespace: peach
+  namespace: default
   labels:
     app: sonarqube
     toto: tutu
@@ -311,7 +311,7 @@ spec:
   jobLabel: "something"
   namespaceSelector:
     matchNames:
-    - peach
+    - default
   selector:
     matchLabels:
       app: sonarqube

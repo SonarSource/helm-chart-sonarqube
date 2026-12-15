@@ -840,7 +840,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: sonarqube-dce
-  namespace: peach
+  namespace: default
   labels:
     app: sonarqube-dce
     toto: tutu
@@ -848,7 +848,7 @@ spec:
   jobLabel: "something"
   namespaceSelector:
     matchNames:
-    - peach
+    - default
   selector:
     matchLabels:
       app: sonarqube-dce

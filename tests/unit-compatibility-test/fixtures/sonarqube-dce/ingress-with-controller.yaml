@@ -48,7 +48,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx
-  namespace: peach
+  namespace: default
 automountServiceAccountToken: true
 
 ---
@@ -129,7 +129,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx-controller
-  namespace: peach
+  namespace: default
 data:
   use-http2: "false"
 
@@ -358,7 +358,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: ingress-with-controller.yaml-ingress-nginx
-    namespace: peach
+    namespace: default
 
 ---
 # Source: sonarqube-dce/charts/ingress-nginx/templates/controller-role.yaml
@@ -374,7 +374,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx
-  namespace: peach
+  namespace: default
 rules:
   - apiGroups:
       - ""
@@ -469,7 +469,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx
-  namespace: peach
+  namespace: default
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -477,7 +477,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: ingress-with-controller.yaml-ingress-nginx
-    namespace: peach
+    namespace: default
 
 ---
 # Source: sonarqube-dce/charts/ingress-nginx/templates/controller-service-webhook.yaml
@@ -493,7 +493,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx-controller-admission
-  namespace: peach
+  namespace: default
 spec:
   type: ClusterIP
   ports:
@@ -521,7 +521,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx-controller
-  namespace: peach
+  namespace: default
 spec:
   type: LoadBalancer
   ipFamilyPolicy: SingleStack
@@ -665,7 +665,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/component: controller
   name: ingress-with-controller.yaml-ingress-nginx-controller
-  namespace: peach
+  namespace: default
 spec:
   selector:
     matchLabels:
@@ -1280,7 +1280,7 @@ webhooks:
     clientConfig:
       service:
         name: ingress-with-controller.yaml-ingress-nginx-controller-admission
-        namespace: peach
+        namespace: default
         port: 443
         path: /networking/v1/ingresses
 
@@ -1294,7 +1294,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: ingress-with-controller.yaml-ingress-nginx-admission
-  namespace: peach
+  namespace: default
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade,post-install,post-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
@@ -1358,7 +1358,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: ingress-with-controller.yaml-ingress-nginx-admission
-    namespace: peach
+    namespace: default
 
 ---
 # Source: sonarqube-dce/charts/ingress-nginx/templates/admission-webhooks/job-patch/role.yaml
@@ -1366,7 +1366,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: ingress-with-controller.yaml-ingress-nginx-admission
-  namespace: peach
+  namespace: default
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade,post-install,post-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
@@ -1393,7 +1393,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: ingress-with-controller.yaml-ingress-nginx-admission
-  namespace: peach
+  namespace: default
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade,post-install,post-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
@@ -1412,7 +1412,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: ingress-with-controller.yaml-ingress-nginx-admission
-    namespace: peach
+    namespace: default
 
 ---
 # Source: sonarqube-dce/templates/tests/sonarqube-test.yaml
@@ -1461,7 +1461,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: ingress-with-controller.yaml-ingress-nginx-admission-create
-  namespace: peach
+  namespace: default
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
@@ -1524,7 +1524,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: ingress-with-controller.yaml-ingress-nginx-admission-patch
-  namespace: peach
+  namespace: default
   annotations:
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
