@@ -6,7 +6,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 type: Opaque
@@ -36,7 +36,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 type: Opaque
@@ -55,7 +55,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 data:
@@ -69,7 +69,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 data:
@@ -116,7 +116,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 data:
@@ -130,7 +130,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube-jdbc-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 data:
@@ -145,7 +145,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 spec:
@@ -167,7 +167,7 @@ metadata:
   name: jdbc-config-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
     app.kubernetes.io/name: jdbc-config-values.yaml
@@ -175,7 +175,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: jdbc-config-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.1.9-enterprise"
+    app.kubernetes.io/version: "2026.1.10-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -187,10 +187,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 442cf209cdd8ff5ba2bf38ced957dc24dc0f0f11ae7e928a382b421aef93912b
-        checksum/init-sysctl: 2b430c14fedf7ce9c3cb2bc48cae49196afc4511706a432a1a4ae33d41e7d70f
-        checksum/plugins: 199c55257c65d5eae9ad5e1a68d4b050e95c63ee4a3bd582370aa7ef6cd94ed2
-        checksum/secret: 2da5199c30a76f19eaf985f301882bf6b1143654b68fd386f63674f1baf9ea3a
+        checksum/config: a7d94b829644717f9c4d88e9e4746907bf6d463477ff07247bea78e152626659
+        checksum/init-sysctl: 60caa3aba476b03905dccd75bd9d578847d4a5d03562a5fa152292dd16485bf0
+        checksum/plugins: 53b9a037364634194d18ed251e8c3cb641958357a3230ea02f8ab2e98731ac13
+        checksum/secret: 7481775960e959f9c1ec6ef3379054bc29416eb4660692e2e8fbc4ba968646d6
       labels:
         app: sonarqube
         release: jdbc-config-values.yaml
@@ -200,7 +200,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -219,7 +219,7 @@ spec:
               value: ""
       containers:
         - name: sonarqube
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -236,7 +236,7 @@ spec:
               memory: 2048M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.1.9
+              value: 2026.1.10
             - name: SONAR_JDBC_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -345,14 +345,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: jdbc-config-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: jdbc-config-values.yaml-ui-test
-      image: "sonarqube:2026.1.9-enterprise"
+      image: "sonarqube:2026.1.10-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['wget']
       args: [

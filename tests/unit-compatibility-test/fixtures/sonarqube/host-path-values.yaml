@@ -6,7 +6,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-init-fs
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 data:
@@ -70,7 +70,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 data:
@@ -117,7 +117,7 @@ metadata:
   name: host-path-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 data:
@@ -131,7 +131,7 @@ metadata:
   name: host-path-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 spec:
@@ -149,7 +149,7 @@ metadata:
   name: host-path-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 spec:
@@ -171,7 +171,7 @@ metadata:
   name: host-path-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
     app.kubernetes.io/name: host-path-values.yaml
@@ -191,11 +191,11 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 4f40722e3a546aa7288117b6c9f5bdcd968172c92f5a136a73dd26d1fdf3212f
-        checksum/init-fs: a5f04c3754a8ad131a4550890921f70e347bd964e03f744d32677f4f12329b2a
-        checksum/init-sysctl: 6eb418ad651ddb980a67d1be3bb8a7ada70648951042b69d2ef0bd5e58fffd2d
-        checksum/plugins: 9959262ea49bd1262a472bdadcc5e435d5092cca526b10248d91ee68cbeaeb3c
-        checksum/secret: e8cea6d36b4a0bf7645014333bd3886776274cb1c4155bfa3db8af99504e3c6f
+        checksum/config: 4e12a74629b2cfacb748dfbe38ac4b33f3a3eb3e2ec68bc1042710f58935660c
+        checksum/init-fs: 90fa5b8985d5e8634a425540639023bd34819e9455ed94f049ab8040cb5eba53
+        checksum/init-sysctl: 0bf9df298bbe30f8be4483cad02ce2d07df55ca7b5dc77826ebf2ac329cc4e54
+        checksum/plugins: e34e84ae2c2c330ed11aabe224d6376b58cc2a3bccd7fe51609c4def4098827f
+        checksum/secret: 87f18c9f9b1b5f8e2b6de477a15d0a6d160fdfa8bc8ee4dc1f303dcfbf7eb6c9
       labels:
         app: sonarqube
         release: host-path-values.yaml
@@ -275,7 +275,7 @@ spec:
               memory: 2048M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.1.9
+              value: 2026.1.10
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -384,7 +384,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: host-path-values.yaml
     heritage: Helm
 spec:

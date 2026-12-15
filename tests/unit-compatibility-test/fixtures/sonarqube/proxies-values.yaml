@@ -6,7 +6,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 data:
@@ -118,7 +118,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-prometheus-ce-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 data:
@@ -134,7 +134,7 @@ metadata:
   name: proxies-values.yaml-sonarqube-prometheus-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 data:
@@ -150,7 +150,7 @@ metadata:
   name: proxies-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 spec:
@@ -172,7 +172,7 @@ metadata:
   name: proxies-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
     app.kubernetes.io/name: proxies-values.yaml
@@ -180,7 +180,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: proxies-values.yaml-sonarqube
-    app.kubernetes.io/version: "2026.1.9-enterprise"
+    app.kubernetes.io/version: "2026.1.10-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -192,12 +192,12 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: b76af6d12d76453fb271b1d31c927213a068389b3f78ff1e0050ddf81bc1df96
-        checksum/init-sysctl: de9fec0a2a48c1560eba0fc3bff1a3a7ae7dfb3db24a4e46c81a24ff49f16ba8
-        checksum/plugins: 184bb1d39d9c199aab475c8035fc3a053f3f5e0a07b376d0e9e5a786c9605e2d
-        checksum/secret: 3f1789c39b36a92819401567c374e7ed46226c3b5295b659a07420f4fae8ca20
-        checksum/prometheus-config: 886d63b64ae0027188134ef1c4b5ae0628c3ad5106b7f34e9b8aefe81102db1c
-        checksum/prometheus-ce-config: 58527160c50af3d1974e4554a06a38e56203f7797088b2e9e247512556044622
+        checksum/config: 4b1c2ff1154ac6815022bab4cb2eeb7343b8ac29d8bcf7833be425db71b35e00
+        checksum/init-sysctl: 7adc4431d30843b86650e57fa14ca7f68321ef2b099b55b0f1ac53eccb032f17
+        checksum/plugins: 341426a6f1dce62fa97349cec59fee33e1b8278866db29d9db55f76fa90fa13c
+        checksum/secret: 839ffdb3a1709694f3f21ab9be9cee34c7fb8d1488fa1e4b1311eef3ffde952f
+        checksum/prometheus-config: ae8482569fd5cc2b99288153be066d42b881e7cb7a1ab47cc1cbdd3c15705574
+        checksum/prometheus-ce-config: e0ab1d9c46ce29afcdef7d1263e3fb4701f197495ddaf2c9507456524678e6df
       labels:
         app: sonarqube
         release: proxies-values.yaml
@@ -207,7 +207,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -225,7 +225,7 @@ spec:
             - name: SONAR_CE_JAVAOPTS
               value: -javaagent:/opt/sonarqube/data/jmx_prometheus_javaagent.jar=8001:/opt/sonarqube/conf/prometheus-ce-config.yaml
         - name: inject-prometheus-exporter
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -267,7 +267,7 @@ spec:
             - name: SONAR_CE_JAVAOPTS
               value: -javaagent:/opt/sonarqube/data/jmx_prometheus_javaagent.jar=8001:/opt/sonarqube/conf/prometheus-ce-config.yaml
         - name: install-plugins
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           command: ["sh", "-e", "/tmp/scripts/install_plugins.sh"]
           securityContext:
@@ -311,7 +311,7 @@ spec:
               value: -javaagent:/opt/sonarqube/data/jmx_prometheus_javaagent.jar=8001:/opt/sonarqube/conf/prometheus-ce-config.yaml
       containers:
         - name: sonarqube
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -334,7 +334,7 @@ spec:
               memory: 2048M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.1.9
+              value: 2026.1.10
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -460,14 +460,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: proxies-values.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: proxies-values.yaml-ui-test
-      image: "sonarqube:2026.1.9-enterprise"
+      image: "sonarqube:2026.1.10-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['wget']
       args: [

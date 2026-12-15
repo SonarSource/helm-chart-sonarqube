@@ -23,7 +23,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 type: Opaque
@@ -38,7 +38,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 type: Opaque
@@ -75,7 +75,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 data:
@@ -89,7 +89,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 data:
@@ -136,7 +136,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 data:
@@ -440,7 +440,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 spec:
@@ -589,7 +589,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
     app.kubernetes.io/name: ingress-with-controller.yaml
@@ -597,7 +597,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: sonarqube
     app.kubernetes.io/component: ingress-with-controller.yaml-sonarqube
-    app.kubernetes.io/version: "2026.1.9-enterprise"
+    app.kubernetes.io/version: "2026.1.10-enterprise"
 spec:
   replicas: 1
   revisionHistoryLimit: 10
@@ -609,10 +609,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: e1081f88da732d5a0130731b5063a06785b21e40e73f299183954069b6c22e52
-        checksum/init-sysctl: 09d4272555b5c5d36152c902ae1455157ed7fc056a88bc05f104d62fece9c2e6
-        checksum/plugins: 071ac12eaf218f800d464fc5ce18769582a6e5046365ce6a00fa87f58f59bea5
-        checksum/secret: e45700cab4f8f477310d7b0a75670a7c4958bfbdd028c2e97257e8420e91faf3
+        checksum/config: 6b247bc5f97422d65b2a6c081f837c6f1af605c71f8355c8dcbf261d88190e35
+        checksum/init-sysctl: 7e560eaa707b2ee240c95eec7d45ec74291ca6100d3086191297b9844471f6d1
+        checksum/plugins: c184f5e27ffd8829da4e30dcc7cbfe59d3513532a4c8d3cdaf6d517f012a7478
+        checksum/secret: 3f68cb0413e152eb04dfbaef76f250f10450548ec45289321c03b87727d7a0ae
       labels:
         app: sonarqube
         release: ingress-with-controller.yaml
@@ -622,7 +622,7 @@ spec:
         fsGroup: 0
       initContainers:
         - name: init-sysctl
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -641,7 +641,7 @@ spec:
               value: ""
       containers:
         - name: sonarqube
-          image: sonarqube:2026.1.9-enterprise
+          image: sonarqube:2026.1.10-enterprise
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -658,7 +658,7 @@ spec:
               memory: 2048M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.1.9
+              value: 2026.1.10
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -774,7 +774,7 @@ metadata:
   name: ingress-with-controller.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
     traffic-type: external
@@ -983,14 +983,14 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.1.9
+    chart: sonarqube-2026.1.10
     release: ingress-with-controller.yaml
     heritage: Helm
 spec:
   automountServiceAccountToken: false
   containers:
     - name: ingress-with-controller.yaml-ui-test
-      image: "sonarqube:2026.1.9-enterprise"
+      image: "sonarqube:2026.1.10-enterprise"
       imagePullPolicy: IfNotPresent
       command: ['wget']
       args: [
