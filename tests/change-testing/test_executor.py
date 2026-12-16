@@ -791,8 +791,9 @@ def test_verify_spots_a_kubeconfig_under_any_name(repo, text):
     session = repo / "session"
     session.mkdir()
     (session / "config").write_text(text)
+    args = type("Args", (), {"root": session})()
     with pytest.raises(SystemExit, match="cluster credential.*config"):
-        ct.cmd_verify(type("Args", (), {"root": session})())
+        ct.cmd_verify(args)
 
 
 def test_verify_fails_closed_on_a_dangling_link(repo):
@@ -800,8 +801,9 @@ def test_verify_fails_closed_on_a_dangling_link(repo):
     session = repo / "session"
     session.mkdir()
     (session / "link").symlink_to(repo / "missing")
+    args = type("Args", (), {"root": session})()
     with pytest.raises(SystemExit, match="cluster credential.*link"):
-        ct.cmd_verify(type("Args", (), {"root": session})())
+        ct.cmd_verify(args)
 
 
 def test_teardown_keeps_pod_logs_and_scrubs_them(repo, monkeypatch):
