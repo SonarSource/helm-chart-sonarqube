@@ -764,6 +764,23 @@ def test_scrub_covers_every_file_and_verify_blocks_the_upload(repo):
     assert (session / "pod.log").read_text() == "password *** here"
 
 
+def test_verify_blocks_the_upload_of_cluster_credentials(repo):
+    ct.make_password_pool(1)
+    session = repo / "session"
+    (session / "instances" / "sonarqube-dce-1").mkdir(parents=True)
+    args = type("Args", (), {"root": session})()
+    kubeconfig = session / "instances" / "sonarqube-dce-1" / "procedure.kubeconfig"
+    kubeconfig.write_text("{}")
+    with pytest.raises(SystemExit, match="cluster credential.*procedure.kubeconfig"):
+        ct.cmd_verify(args)
+    kubeconfig.unlink()
+    (session / "notes.txt").write_text("token eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzeXN0ZW06c2EifQ.c2lnbmF0dXJl\n")
+    with pytest.raises(SystemExit, match="cluster credential.*notes.txt"):
+        ct.cmd_verify(args)
+    (session / "notes.txt").write_text("eyJ is fine on its own\n")
+    ct.cmd_verify(args)
+
+
 def test_teardown_keeps_pod_logs_and_scrubs_them(repo, monkeypatch):
     cluster = FakeCluster(monkeypatch)
     ct.make_password_pool(1)

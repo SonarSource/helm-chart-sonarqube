@@ -240,6 +240,8 @@ jobs:
           test -n "$CT_STATE_DIR" || exit 0
           rm -rf build/session && mkdir -p build && cp -R "$CT_STATE_DIR" build/session
           rm -rf build/session/charts build/session/profiles
+          # Each procedure's kubeconfig holds a ServiceAccount token: never part of the public artifact.
+          find build/session -name '*.kubeconfig' -delete
 
       # The repository is public, and so is the artifact: never upload a session that still holds a
       # throwaway password (they are kept out of the prompt and scrubbed; this is the check).

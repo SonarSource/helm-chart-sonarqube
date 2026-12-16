@@ -1579,11 +1579,24 @@ def leaks(passwords, root):
                   and any(password.encode() in path.read_bytes() for password in passwords))
 
 
+# A Kubernetes ServiceAccount token: a JWT whose header and payload are base64url JSON objects.
+JWT = re.compile(rb"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+")
+
+
+def cluster_credentials(root):
+    """Files under root that hold a kubeconfig or a token: procedures run with one per instance."""
+    return sorted(str(path.relative_to(root)) for path in Path(root).rglob("*") if path.is_file()
+                  and (path.suffix == ".kubeconfig" or JWT.search(path.read_bytes())))
+
+
 def cmd_verify(args):
     found = leaks(load_passwords().values(), args.root)
     if found:
         raise SystemExit("not uploading, a throwaway password is still in: " + ", ".join(found))
-    print(f"no throwaway password in {args.root}")
+    found = cluster_credentials(args.root)
+    if found:
+        raise SystemExit("not uploading, a cluster credential is still in: " + ", ".join(found))
+    print(f"no throwaway password or cluster credential in {args.root}")
 
 
 def cmd_teardown(_args):
