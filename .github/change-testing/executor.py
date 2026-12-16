@@ -454,11 +454,12 @@ def yaml_tags(text):
     """The `tag:` scalars of a block-style values file (the CI values), by dotted path."""
     tags, stack = {}, []
     for line in text.splitlines():
-        match = re.match(r"( *)([A-Za-z_][\w.-]*):(.*)", line)
+        match = re.match(r"( *)([A-Za-z_][\w.-]*):([ \t].*)?$", line)  # `key: value` or `key:`, never `key:value`
         if not match:
             continue
         # Tags hold no `#`: everything after one is a comment.
-        indent, key, value = len(match[1]), match[2], match[3].partition("#")[0].strip().strip("\"'")
+        indent, key = len(match[1]), match[2]
+        value = (match[3] or "").partition("#")[0].strip().strip("\"'")
         while stack and stack[-1][0] >= indent:
             stack.pop()
         if key == "tag" and value:

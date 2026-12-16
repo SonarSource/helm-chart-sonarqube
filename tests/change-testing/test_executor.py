@@ -1005,6 +1005,12 @@ def test_upgrades_from_the_release_keep_its_newer_images(repo):
                              'image:\n  tag: "26.12.0.136340-1-community"\n') == {}
 
 
+def test_image_tags_are_read_from_key_value_lines_only():
+    assert ct.yaml_tags('image:\n  tag: "2026.5.6"  # pinned\n  url:http://x\n  pullPolicy: Always\n') == {
+        "image.tag": "2026.5.6"}
+    assert ct.yaml_tags("image:\n  tag:2026.5.6\n  tag:\n") == {}
+
+
 def test_only_instances_installed_at_the_release_keep_its_images(repo):
     profiles = ct.TRUSTED / "profiles" / "sonarqube-dce"
     profiles.mkdir(parents=True)
