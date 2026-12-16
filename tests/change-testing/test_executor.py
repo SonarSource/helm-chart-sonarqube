@@ -781,6 +781,29 @@ def test_verify_blocks_the_upload_of_cluster_credentials(repo):
     ct.cmd_verify(args)
 
 
+@pytest.mark.parametrize("text", [
+    '{"clusters": [], "users": [{"name": "x", "user": {"token": "opaque"}}], "contexts": []}',
+    "apiVersion: v1\nclusters: []\ncontexts: []\nusers:\n- name: x\n",
+    "users:\n- user:\n    client-key-data: LS0t\n",
+])
+def test_verify_spots_a_kubeconfig_under_any_name(repo, text):
+    ct.make_password_pool(1)
+    session = repo / "session"
+    session.mkdir()
+    (session / "config").write_text(text)
+    with pytest.raises(SystemExit, match="cluster credential.*config"):
+        ct.cmd_verify(type("Args", (), {"root": session})())
+
+
+def test_verify_fails_closed_on_a_dangling_link(repo):
+    ct.make_password_pool(1)
+    session = repo / "session"
+    session.mkdir()
+    (session / "link").symlink_to(repo / "missing")
+    with pytest.raises(SystemExit, match="cluster credential.*link"):
+        ct.cmd_verify(type("Args", (), {"root": session})())
+
+
 def test_teardown_keeps_pod_logs_and_scrubs_them(repo, monkeypatch):
     cluster = FakeCluster(monkeypatch)
     ct.make_password_pool(1)

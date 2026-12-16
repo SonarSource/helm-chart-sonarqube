@@ -1583,10 +1583,25 @@ def leaks(passwords, root):
 JWT = re.compile(rb"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+")
 
 
+# A kubeconfig under any name, JSON (as the executor writes them) or YAML: its key data or its three sections.
+KEY_DATA = re.compile(rb"client-(?:key|certificate)-data")
+SECTIONS = [re.compile(rb'(?m)(?:^|[{,])\s*"?%s"?\s*:' % key) for key in (b"clusters", b"users", b"contexts")]
+
+
+def holds_cluster_credential(path):
+    if path.suffix == ".kubeconfig":
+        return True
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return True  # fail closed: a file that cannot be read cannot be shown to be clean
+    return bool(JWT.search(data) or KEY_DATA.search(data) or all(section.search(data) for section in SECTIONS))
+
+
 def cluster_credentials(root):
     """Files under root that hold a kubeconfig or a token: procedures run with one per instance."""
-    return sorted(str(path.relative_to(root)) for path in Path(root).rglob("*") if path.is_file()
-                  and (path.suffix == ".kubeconfig" or JWT.search(path.read_bytes())))
+    return sorted(str(path.relative_to(root)) for path in Path(root).rglob("*")
+                  if (path.is_file() or path.is_symlink()) and holds_cluster_credential(path))
 
 
 def cmd_verify(args):
