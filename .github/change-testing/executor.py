@@ -454,10 +454,11 @@ def yaml_tags(text):
     """The `tag:` scalars of a block-style values file (the CI values), by dotted path."""
     tags, stack = {}, []
     for line in text.splitlines():
-        match = re.match(r"^( *)([A-Za-z_][\w.-]*):[ \t]*(.*?)[ \t]*(?:#.*)?$", line)
+        match = re.match(r"( *)([A-Za-z_][\w.-]*):(.*)", line)
         if not match:
             continue
-        indent, key, value = len(match[1]), match[2], match[3].strip("\"'")
+        # Tags hold no `#`: everything after one is a comment.
+        indent, key, value = len(match[1]), match[2], match[3].partition("#")[0].strip().strip("\"'")
         while stack and stack[-1][0] >= indent:
             stack.pop()
         if key == "tag" and value:
@@ -488,14 +489,19 @@ def snapshot_profiles(catalog, release):
         directory = TRUSTED / "profiles" / chart
         directory.mkdir(parents=True, exist_ok=True)
         for name, profile in profiles.items():
-            source = profile.get("file")
-            (directory / f"{name}.head.yaml").write_text(repo_file(source).read_text() if source else "{}\n")
-            if release:
-                base = git("show", f"{safe_ref(release)}:{source}") if source else "{}\n"
-                (directory / f"{name}.base.yaml").write_text(base)
-                kept = release_images(base, repo_file(source).read_text()) if source else {}
-                (directory / f"{name}.release-images.yaml").write_text(json.dumps(nested(kept)) + "\n")
-            (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
+            snapshot_profile(directory, name, profile, release)
+
+
+def snapshot_profile(directory, name, profile, release):
+    source = profile.get("file")
+    head = repo_file(source).read_text() if source else "{}\n"
+    (directory / f"{name}.head.yaml").write_text(head)
+    if release:
+        base = git("show", f"{safe_ref(release)}:{source}") if source else "{}\n"
+        (directory / f"{name}.base.yaml").write_text(base)
+        kept = release_images(base, head) if source else {}
+        (directory / f"{name}.release-images.yaml").write_text(json.dumps(nested(kept)) + "\n")
+    (directory / f"{name}.overlay.yaml").write_text(json.dumps(profile.get("values", {})) + "\n")
 
 
 def snapshot_procedures(catalog):
