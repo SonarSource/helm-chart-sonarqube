@@ -90,6 +90,23 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Load credentials
+        id: secrets
+        uses: SonarSource/vault-action-wrapper@881045d830534a70ec3c7c275fa3714412c8ff6e # 3.6.1
+        with:
+          secrets: |
+            development/kv/data/docker/sonardockerrw username | docker_username;
+            development/kv/data/docker/sonardockerrw access_token_rwd | docker_password;
+            development/kv/data/portkey/server-platform-squad/deva api_key | PORTKEY_API_KEY;
+
+      # The kind node image comes from Docker Hub, which rate-limits anonymous pulls. The login is only for
+      # that pull: it is removed right after, long before the agent user exists.
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ fromJSON(steps.secrets.outputs.vault).docker_username }}
+          DOCKER_PASSWORD: ${{ fromJSON(steps.secrets.outputs.vault).docker_password }}
+        run: echo "$DOCKER_PASSWORD" | docker login --username "$DOCKER_USERNAME" --password-stdin
+
       - name: Create kind cluster
         uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
         with:
@@ -99,21 +116,16 @@ jobs:
           config: .github/kind-config.yaml
           cluster_name: change-testing
 
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
+
       # The executor's kubeconfig, outside the workspace and readable by the runner user only.
       - name: Keep the kubeconfig to the executor
         run: |
           install -m 600 "$HOME/.kube/config" "$RUNNER_TEMP/kubeconfig"
           rm -f "$HOME/.kube/config"
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
-
-      - name: Load credentials
-        id: secrets
-        uses: SonarSource/vault-action-wrapper@881045d830534a70ec3c7c275fa3714412c8ff6e # 3.6.1
-        with:
-          secrets: |
-            development/kv/data/docker/sonardockerrw username | docker_username;
-            development/kv/data/docker/sonardockerrw access_token_rwd | docker_password;
-            development/kv/data/portkey/server-platform-squad/deva api_key | PORTKEY_API_KEY;
 
       # Before the model runs: the shared Postgres, the pull secret the executor copies into each instance's
       # namespace, and both charts (head and the newest release) with their dependencies.
