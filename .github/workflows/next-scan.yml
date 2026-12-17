@@ -30,7 +30,7 @@ jobs:
       uses: SonarSource/ci-github-actions/config-pip@v1
     - name: Run script tests with coverage
       run: |
-        python -m pip install pytest==8.4.2 coverage==7.10.7 PyYAML==6.0.2
+        python -m pip install pytest==9.0.3 coverage==7.10.7 PyYAML==6.0.5
         coverage run --source=.github/scripts --omit='.github/scripts/tests/*' -m pytest .github/scripts/tests
         coverage xml -o coverage.xml
     - id: secrets

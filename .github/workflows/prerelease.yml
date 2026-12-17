@@ -181,7 +181,7 @@ jobs:
           CHART: ${{ matrix.chart }}
           BUILDS: ${{ toJSON(matrix.builds) }}
         run: |
-          python3 -m pip install PyYAML==6.0.2
+          python3 -m pip install PyYAML==6.0.5
           versions=$(jq -c 'map_values(.version)' <<< "${BUILDS}")
           python3 .github/scripts/prerelease_values.py --chart "line/charts/${CHART}" --builds "${versions}" \
             --output "${RUNNER_TEMP}/prerelease-charts" > "${RUNNER_TEMP}/plan.jsonl"
