@@ -34,7 +34,7 @@ permissions:
 jobs:
   plan:
     name: Plan the jobs
-    runs-on: github-ubuntu-latest-s
+    runs-on: sonar-xs
     permissions:
       id-token: write
       contents: read
@@ -128,7 +128,7 @@ jobs:
     name: Kind Test ${{ matrix.line }} ${{ matrix.chart }} ${{ matrix.builds.datacenter.version || matrix.builds.enterprise.version }}
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.count) > 0 }}
-    runs-on: github-ubuntu-latest-m
+    runs-on: warp-custom-ubuntu-24-04
     permissions:
       id-token: write
       contents: read
@@ -172,13 +172,16 @@ jobs:
         with:
           version: 3.15.0
 
+      - name: Configure pip with Repox
+        uses: SonarSource/ci-github-actions/config-pip@v1
+
       - id: scenarios
         name: Point the scenarios at the pre-release images
         env:
           CHART: ${{ matrix.chart }}
           BUILDS: ${{ toJSON(matrix.builds) }}
         run: |
-          pip install pyyaml==6.0.2
+          python3 -m pip install PyYAML==6.0.2
           versions=$(jq -c 'map_values(.version)' <<< "${BUILDS}")
           python3 .github/scripts/prerelease_values.py --chart "line/charts/${CHART}" --builds "${versions}" \
             --output "${RUNNER_TEMP}/prerelease-charts" > "${RUNNER_TEMP}/plan.jsonl"
@@ -298,7 +301,7 @@ jobs:
     name: Collect the failures
     needs: [plan, kind-test]
     if: ${{ always() && inputs.bom != '' && contains(needs.*.result, 'failure') }}
-    runs-on: github-ubuntu-latest-s
+    runs-on: sonar-xs
     permissions:
       contents: read
       actions: read
