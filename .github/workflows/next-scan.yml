@@ -23,6 +23,14 @@ jobs:
       with:
         # Disabling shallow clone is recommended for improving relevancy of reporting
         fetch-depth: 0
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.12'
+    - name: Run script tests with coverage
+      run: |
+        pip install pytest coverage pyyaml==6.0.2
+        coverage run --source=.github/scripts --omit='.github/scripts/tests/*' -m pytest .github/scripts/tests
+        coverage xml -o coverage.xml
     - id: secrets
       uses: SonarSource/vault-action-wrapper@v3
       with:

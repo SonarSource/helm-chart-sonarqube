@@ -37,13 +37,15 @@ def test_master_scenarios_of_the_sonarqube_chart(tmp_path):
     assert set(by_name) == {"ci-values.yaml", "agentic-values.yaml"}
 
     community = by_name["ci-values.yaml"]
-    assert community["editions"] == ["community"] and community["version"] == "27.1.0.137309"
+    assert community["editions"] == ["community"]
+    assert community["version"] == "27.1.0.137309"
     assert written(community)["image"] == {"pullSecrets": [{"name": "pullsecret"}], "repository": "sonarqube-prerelease",
                                            "tag": "27.1.0.137309-community", "pullPolicy": "Never"}
     assert written(community)["community"]["enabled"] is True
 
     agentic = by_name["agentic-values.yaml"]
-    assert agentic["editions"] == ["enterprise"] and agentic["version"] == "2027.1.0.137309"
+    assert agentic["editions"] == ["enterprise"]
+    assert agentic["version"] == "2027.1.0.137309"
     agentic_values = written(agentic)
     original = yaml.safe_load((REPO_ROOT / "charts/sonarqube/ci/agentic-values.yaml").read_text())
     assert agentic_values["image"]["tag"] == "2027.1.0.137309-enterprise"
@@ -52,7 +54,8 @@ def test_master_scenarios_of_the_sonarqube_chart(tmp_path):
 
 def test_master_scenario_of_the_dce_chart(tmp_path):
     [entry] = values.prepare(REPO_ROOT / "charts/sonarqube-dce", MASTER, tmp_path / "out")
-    assert entry["editions"] == ["datacenter"] and entry["version"] == "2027.1.0.137309"
+    assert entry["editions"] == ["datacenter"]
+    assert entry["version"] == "2027.1.0.137309"
     dce = written(entry)
     assert dce["ApplicationNodes"]["image"] == {"repository": "sonarqube-prerelease", "tag": "2027.1.0.137309-datacenter-app",
                                                 "pullSecrets": [{"name": "pullsecret"}], "pullPolicy": "Never"}
@@ -78,7 +81,8 @@ def test_a_line_without_community_build_runs_the_developer_build_in_that_scenari
         'image:\n  pullSecrets:\n    - name: pullsecret\n  repository: "sonarsource/sonarqube"\n'
         '  tag: "26.1.0.118079-master-community"\nmonitoringPasscode: "test"\n')})
     [entry] = values.prepare(root, RELEASE, tmp_path / "out")
-    assert entry["editions"] == ["developer"] and entry["version"] == "2026.1.10.136923"
+    assert entry["editions"] == ["developer"]
+    assert entry["version"] == "2026.1.10.136923"
     result = written(entry)
     assert result["community"]["enabled"] is False
     assert result["edition"] == "developer"
