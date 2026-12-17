@@ -40,6 +40,21 @@ jobs:
           ./.github/scripts/generate_helm_fixtures.sh
           git diff --exit-code
 
+  script-test:
+    runs-on: github-ubuntu-latest-s
+    name: Script Test
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: pip install pytest pyyaml==6.0.2
+      - name: Run script tests
+        run: python3 -m pytest .github/scripts/tests -v
+
   chart-schema-test:
     runs-on: github-ubuntu-latest-s
     name: Chart Schema Test
@@ -450,6 +465,7 @@ jobs:
     name: QA Validator
     needs:
       - chart-fixture-test
+      - script-test
       - chart-schema-test
       - static-compatibility-test
       - openshift-test
@@ -464,7 +480,7 @@ jobs:
         id: alls-green
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: 'chart-fixture-test,chart-schema-test,static-compatibility-test,openshift-test,kind-test,sonarqube-packaging,sonarqube-push-to-repox'
+          allowed-skips: 'chart-fixture-test,script-test,chart-schema-test,static-compatibility-test,openshift-test,kind-test,sonarqube-packaging,sonarqube-push-to-repox'
 
   notify-slack-on-failure:
     name: Notify on Failure
