@@ -29,6 +29,7 @@ server_version() {
     sleep 2
   done
   kill "${pid}" 2> /dev/null || true
+  wait "${pid}" 2> /dev/null || true
   echo "${version}"
 }
 
@@ -53,8 +54,11 @@ while read -r entry; do
     result="ct install failed"
   fi
   release=$(release_of)
+  if [[ "${result}" == ok && -z "${release}" ]]; then
+    result="no ${CHART} release found after the install"
+  fi
   if [[ "${result}" == ok ]]; then
-    actual=$(server_version "${release}")
+    actual=$(server_version "${release}") || actual=''
     [[ "${actual}" == "${expected}" ]] || result="server version is '${actual}', expected '${expected}'"
   fi
   if [[ -n "${release}" ]]; then
