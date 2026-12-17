@@ -688,6 +688,10 @@ mcp:
 kubectl port-forward svc/<release>-sonarqube-dce-mcp 8080:8080 -n <namespace>
 ```
 
+**Updates:**
+
+The single-replica MCP Deployment uses `Recreate`: updates stop the old pod before starting its replacement, so the two pods do not contend for the same `ReadWriteOnce` volume on different nodes. The existing PVC is retained and reattached to the replacement pod. MCP is unavailable while the pod is replaced, the volume is attached, and the service starts.
+
 **Persistence:**
 
 MCP uses `/data` to store its files. `mcp.persistence.enabled` defaults to `true`. For local testing only (e.g. Kind/minikube), you can disable it — but data will be lost on pod restarts:

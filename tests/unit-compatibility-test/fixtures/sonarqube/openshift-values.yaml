@@ -138,6 +138,8 @@ metadata:
     app.kubernetes.io/component: mcp
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: sonarqube-mcp
