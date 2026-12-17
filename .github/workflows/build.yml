@@ -226,11 +226,11 @@ jobs:
           - chart: sonarqube
             config: ct-sonarqube-test.yaml
             # ci/agentic-values.yaml runs SonarQube Server with every agentic component (~10Gi).
-            runner: github-ubuntu-latest-m
+            runner: warp-custom-ubuntu-24-04
             secrets_id: secrets
           - chart: sonarqube-dce
             config: ct-sonarqube-dce-test.yaml
-            runner: github-ubuntu-latest-m
+            runner: warp-custom-ubuntu-24-04
             secrets_id: dcesecrets
     runs-on: ${{ matrix.runner }}
     name: Kind Test (${{ matrix.chart }})
