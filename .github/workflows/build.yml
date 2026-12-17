@@ -40,6 +40,24 @@ jobs:
           ./.github/scripts/generate_helm_fixtures.sh
           git diff --exit-code
 
+  script-test:
+    runs-on: sonar-xs
+    name: Script Test
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Configure pip with Repox
+        uses: SonarSource/ci-github-actions/config-pip@v1
+      - name: Install test dependencies
+        run: python -m pip install pytest==9.0.3 PyYAML==6.0.5
+      - name: Run script tests
+        run: python3 -m pytest .github/scripts/tests -v
+
   chart-schema-test:
     runs-on: github-ubuntu-latest-s
     name: Chart Schema Test
@@ -53,6 +71,8 @@ jobs:
       - uses: step-security/mise-action@0b7e97d1c09b90582cd9b8298da4c13f6b273d5b # v5.3.0
         with:
           version: 2026.3.13
+      - name: Configure pip with Repox
+        uses: SonarSource/ci-github-actions/config-pip@v1
       - name: Install additional tools
         run: |
           pip install yamllint==1.37.1 yamale==6.0.0
@@ -87,7 +107,7 @@ jobs:
 
   # Shared steps for OpenShift chart verification
   openshift-test:
-    runs-on: sonar-xs-public
+    runs-on: sonar-xs
     needs: [chart-fixture-test, chart-schema-test, static-compatibility-test]
     name: SonarQube OpenShift Tests
     concurrency:
@@ -206,11 +226,11 @@ jobs:
           - chart: sonarqube
             config: ct-sonarqube-test.yaml
             # ci/agentic-values.yaml runs SonarQube Server with every agentic component (~10Gi).
-            runner: github-ubuntu-latest-m
+            runner: warp-custom-ubuntu-24-04
             secrets_id: secrets
           - chart: sonarqube-dce
             config: ct-sonarqube-dce-test.yaml
-            runner: github-ubuntu-latest-m
+            runner: warp-custom-ubuntu-24-04
             secrets_id: dcesecrets
     runs-on: ${{ matrix.runner }}
     name: Kind Test (${{ matrix.chart }})
@@ -450,6 +470,7 @@ jobs:
     name: QA Validator
     needs:
       - chart-fixture-test
+      - script-test
       - chart-schema-test
       - static-compatibility-test
       - openshift-test
@@ -464,7 +485,7 @@ jobs:
         id: alls-green
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: 'chart-fixture-test,chart-schema-test,static-compatibility-test,openshift-test,kind-test,sonarqube-packaging,sonarqube-push-to-repox'
+          allowed-skips: 'chart-fixture-test,script-test,chart-schema-test,static-compatibility-test,openshift-test,kind-test,sonarqube-packaging,sonarqube-push-to-repox'
 
   notify-slack-on-failure:
     name: Notify on Failure
