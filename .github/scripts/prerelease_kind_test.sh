@@ -37,7 +37,10 @@ server_version() {
 remove() {
   local release="${1}" claims
   helm uninstall "${release}" -n "${NAMESPACE}" --wait --timeout 300s || true
-  claims=$(kubectl get pvc -n "${NAMESPACE}" -o name | grep -- "${release}" || true)
+  # By name, or by label: the Data Center search claims are named after fullnameOverride.
+  claims=$(kubectl get pvc -n "${NAMESPACE}" -o json | jq -r --arg release "${release}" '.items[].metadata
+    | select((.name | contains($release)) or .labels.release == $release
+      or .labels["app.kubernetes.io/instance"] == $release) | "pvc/" + .name' || true)
   if [[ -n "${claims}" ]]; then
     # shellcheck disable=SC2086 # one claim per word
     kubectl delete -n "${NAMESPACE}" --wait=false --ignore-not-found ${claims} \
