@@ -254,7 +254,8 @@ jobs:
           artifactory-url: ${{ fromJSON(steps.secrets.outputs.vault).artifactory_url }}
           artifactory-token: ${{ fromJSON(steps.secrets.outputs.vault).artifactory_token }}
 
-      # The line's kind config and node image when it has them, as its own CI does.
+      # Lines with a kind config get it and their CI's node image; older lines get kind's default node
+      # image, newer than their CI's.
       - name: Create kind cluster (line config)
         if: ${{ hashFiles('line/.github/kind-config.yaml') != '' }}
         uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
