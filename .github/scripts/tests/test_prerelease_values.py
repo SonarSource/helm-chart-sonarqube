@@ -31,36 +31,47 @@ def written(entry):
     return yaml.safe_load((Path(entry["chart_dir"]) / "ci" / entry["scenario"]).read_text())
 
 
+def original(chart_name, scenario):
+    return yaml.safe_load((REPO_ROOT / "charts" / chart_name / "ci" / scenario).read_text()) or {}
+
+
+def live_scenarios(chart_name):
+    return {path.name for path in (REPO_ROOT / "charts" / chart_name / "ci").glob("*.yaml")}
+
+
+def without(mapping, *keys):
+    return {key: value for key, value in (mapping or {}).items() if key not in keys}
+
+
+def prerelease_image(original_image, tag):
+    return {**(original_image or {}), "repository": "sonarqube-prerelease", "tag": tag, "pullPolicy": "Never"}
+
+
+# These compare with the ci/ files as they are, so editing a scenario doesn't break them.
 def test_master_scenarios_of_the_sonarqube_chart(tmp_path):
     plan = values.prepare(REPO_ROOT / "charts/sonarqube", MASTER, tmp_path / "out")
-    by_name = {entry["scenario"]: entry for entry in plan}
-    assert set(by_name) == {"ci-values.yaml", "agentic-values.yaml"}
-
-    community = by_name["ci-values.yaml"]
-    assert community["editions"] == ["community"]
-    assert community["version"] == "27.1.0.137309"
-    assert written(community)["image"] == {"pullSecrets": [{"name": "pullsecret"}], "repository": "sonarqube-prerelease",
-                                           "tag": "27.1.0.137309-community", "pullPolicy": "Never"}
-    assert written(community)["community"]["enabled"] is True
-
-    agentic = by_name["agentic-values.yaml"]
-    assert agentic["editions"] == ["enterprise"]
-    assert agentic["version"] == "2027.1.0.137309"
-    agentic_values = written(agentic)
-    original = yaml.safe_load((REPO_ROOT / "charts/sonarqube/ci/agentic-values.yaml").read_text())
-    assert agentic_values["image"]["tag"] == "2027.1.0.137309-enterprise"
-    assert {k: v for k, v in agentic_values.items() if k != "image"} == {k: v for k, v in original.items() if k != "image"}
+    assert {entry["scenario"] for entry in plan} == live_scenarios("sonarqube")
+    for entry in plan:
+        before, after = original("sonarqube", entry["scenario"]), written(entry)
+        edition = "community" if (before.get("community") or {}).get("enabled") else before["edition"]
+        assert entry["editions"] == [edition]
+        assert entry["version"] == MASTER[edition]
+        assert after["image"] == prerelease_image(before.get("image"), f"{MASTER[edition]}-{edition}")
+        assert without(after, "image") == without(before, "image"), "the scenario's other settings stay"
 
 
-def test_master_scenario_of_the_dce_chart(tmp_path):
-    [entry] = values.prepare(REPO_ROOT / "charts/sonarqube-dce", MASTER, tmp_path / "out")
-    assert entry["editions"] == ["datacenter"]
-    assert entry["version"] == "2027.1.0.137309"
-    dce = written(entry)
-    assert dce["ApplicationNodes"]["image"] == {"repository": "sonarqube-prerelease", "tag": "2027.1.0.137309-datacenter-app",
-                                                "pullSecrets": [{"name": "pullsecret"}], "pullPolicy": "Never"}
-    assert dce["searchNodes"]["image"]["tag"] == "2027.1.0.137309-datacenter-search"
-    assert dce["ApplicationNodes"]["replicaCount"] == 3, "the scenario's other settings stay"
+def test_master_scenarios_of_the_dce_chart(tmp_path):
+    plan = values.prepare(REPO_ROOT / "charts/sonarqube-dce", MASTER, tmp_path / "out")
+    assert {entry["scenario"] for entry in plan} == live_scenarios("sonarqube-dce")
+    for entry in plan:
+        before, after = original("sonarqube-dce", entry["scenario"]), written(entry)
+        assert entry["editions"] == ["datacenter"]
+        assert entry["version"] == MASTER["datacenter"]
+        for key, suffix in (("ApplicationNodes", "app"), ("searchNodes", "search")):
+            node = before.get(key) or {}
+            assert after[key]["image"] == prerelease_image(node.get("image"), f"{MASTER['datacenter']}-datacenter-{suffix}")
+            assert without(after[key], "image") == without(node, "image")
+        assert without(after, "ApplicationNodes", "searchNodes") == without(before, "ApplicationNodes", "searchNodes")
 
 
 def test_each_scenario_gets_its_own_chart_copy_and_the_checkout_stays_untouched(tmp_path):
@@ -136,7 +147,7 @@ def test_the_command_prints_one_line_per_scenario(tmp_path, capsys):
     assert values.main(["--chart", str(REPO_ROOT / "charts/sonarqube"), "--builds", json.dumps(MASTER),
                         "--output", str(tmp_path / "out")]) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [entry["scenario"] for entry in lines] == ["agentic-values.yaml", "ci-values.yaml"]
+    assert [entry["scenario"] for entry in lines] == sorted(live_scenarios("sonarqube"))
 
 
 def test_the_command_reports_errors_as_annotations(tmp_path, capsys):
