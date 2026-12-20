@@ -40,10 +40,12 @@ remove() {
   claims=$(kubectl get pvc -n "${NAMESPACE}" -o name | grep -- "${release}" || true)
   if [[ -n "${claims}" ]]; then
     # shellcheck disable=SC2086 # one claim per word
-    kubectl delete -n "${NAMESPACE}" --wait=false ${claims}
+    kubectl delete -n "${NAMESPACE}" --wait=false --ignore-not-found ${claims} \
+      || echo "::warning::could not delete the claims of release ${release}"
   fi
 }
 
+# A failed command fails its scenario only: the loop goes on with the next one.
 failures=0
 while read -r entry; do
   scenario=$(jq -r .scenario <<< "${entry}")
@@ -51,12 +53,16 @@ while read -r entry; do
   expected=$(jq -r .version <<< "${entry}")
   echo "::group::${CHART} ${scenario} (expects ${expected})"
   result=ok
-  before=$(releases)
-  if ! ct install --config "${LINE_DIR}/ct-${CHART}-test.yaml" --charts "${chart_dir}" --namespace "${NAMESPACE}" --skip-clean-up; then
-    result="ct install failed"
+  new=''
+  if ! before=$(releases); then
+    result="could not list the ${CHART} releases before the install"
+  else
+    if ! ct install --config "${LINE_DIR}/ct-${CHART}-test.yaml" --charts "${chart_dir}" --namespace "${NAMESPACE}" --skip-clean-up; then
+      result="ct install failed"
+    fi
+    # The release this install created, not one an earlier scenario left behind.
+    new=$(comm -13 <(echo "${before}") <(releases || true) | grep . || true)
   fi
-  # The release this install created, not one an earlier scenario left behind.
-  new=$(comm -13 <(echo "${before}") <(releases) | grep . || true)
   release=$(head -n 1 <<< "${new}")
   if [[ "${result}" == ok && -z "${release}" ]]; then
     result="no ${CHART} release found after the install"
