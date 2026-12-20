@@ -24,9 +24,11 @@ on:
         type: boolean
         default: false
 
+# Runs wait their turn: without a queue, a newer pending run would cancel an older one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
