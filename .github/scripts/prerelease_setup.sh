@@ -32,9 +32,16 @@ kubectl create secret generic agentic-ci-instance-secret --namespace "${NAMESPAC
 if [[ "${CHART}" == sonarqube ]]; then
   NAMESPACE="${NAMESPACE}" "${LINE_DIR}/.github/scripts/setup_s3mock.sh"
 else
-  # The DCE scenario turns the key derivation hook off: its Secrets are created here, as in build.yml.
+  # The DCE scenario turns the key derivation hook off: its Secrets are created here, as in build.yml,
+  # named after the scenario's fullnameOverride.
+  mapfile -t files < <(grep -ls agentic-ci-instance-secret "${LINE_DIR}/charts/${CHART}"/ci/*.yaml)
+  prefix=$(sed -n "s/^fullnameOverride: *[\"']\{0,1\}\([^\"' ]*\).*/\1/p" "${files[@]}" | sort -u)
+  if [[ -z "${prefix}" || "${prefix}" == *$'\n'* ]]; then
+    echo "::error::${files[*]}: one fullnameOverride is needed to name the agentic key Secrets, found '${prefix//$'\n'/ }'" >&2
+    exit 1
+  fi
   for consumer in orchestrator hunter sqs; do
-    kubectl create secret generic "sonarqube-dce-ci-agentic-keys-${consumer}" --namespace "${NAMESPACE}" \
+    kubectl create secret generic "${prefix}-agentic-keys-${consumer}" --namespace "${NAMESPACE}" \
       --from-literal=orchestrator-to-hunter="$(openssl rand -hex 32)" \
       --from-literal=orchestrator-to-remediation="$(openssl rand -hex 32)" \
       --from-literal=remediation-to-sqs="$(openssl rand -hex 32)" \
