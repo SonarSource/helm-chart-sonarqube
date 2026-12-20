@@ -11,9 +11,10 @@ PLAN_FILE="${3:?output of prerelease_values.py}"
 NAMESPACE="${NAMESPACE:-test}"
 LOCAL_PORT="${LOCAL_PORT:-19000}"
 
-release_of() {
+# The chart's releases in the namespace, sorted; helm list shows every status.
+releases() {
   helm list -n "${NAMESPACE}" -o json | jq -r --arg chart "${CHART}" \
-    '.[] | select(.chart | test("^" + $chart + "-[0-9]")) | .name' | head -n 1
+    '.[] | select(.chart | test("^" + $chart + "-[0-9]")) | .name' | sort
 }
 
 server_version() {
@@ -50,20 +51,25 @@ while read -r entry; do
   expected=$(jq -r .version <<< "${entry}")
   echo "::group::${CHART} ${scenario} (expects ${expected})"
   result=ok
+  before=$(releases)
   if ! ct install --config "${LINE_DIR}/ct-${CHART}-test.yaml" --charts "${chart_dir}" --namespace "${NAMESPACE}" --skip-clean-up; then
     result="ct install failed"
   fi
-  release=$(release_of)
+  # The release this install created, not one an earlier scenario left behind.
+  new=$(comm -13 <(echo "${before}") <(releases) | grep . || true)
+  release=$(head -n 1 <<< "${new}")
   if [[ "${result}" == ok && -z "${release}" ]]; then
     result="no ${CHART} release found after the install"
+  elif [[ "${result}" == ok && "${new}" != "${release}" ]]; then
+    result="more than one new ${CHART} release: ${new//$'\n'/ }"
   fi
   if [[ "${result}" == ok ]]; then
     actual=$(server_version "${release}") || actual=''
     [[ "${actual}" == "${expected}" ]] || result="server version is '${actual}', expected '${expected}'"
   fi
-  if [[ -n "${release}" ]]; then
-    remove "${release}"
-  fi
+  for created in ${new}; do
+    remove "${created}"
+  done
   echo "::endgroup::"
   if [[ "${result}" == ok ]]; then
     echo "${CHART} ${scenario}: OK (${expected})"
