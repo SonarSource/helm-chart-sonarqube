@@ -230,7 +230,8 @@ jobs:
             secrets_id: secrets
           - chart: sonarqube-dce
             config: ct-sonarqube-dce-test.yaml
-            runner: warp-custom-ubuntu-24-04
+            # ci/ci-values.yaml requests ~20Gi (3 application and 3 search nodes): the 32 GiB runner.
+            runner: warp-custom-ubuntu-24-04-l
             secrets_id: dcesecrets
     runs-on: ${{ matrix.runner }}
     name: Kind Test (${{ matrix.chart }})

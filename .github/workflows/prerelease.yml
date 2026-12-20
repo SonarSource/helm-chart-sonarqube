@@ -130,7 +130,8 @@ jobs:
     name: Kind Test ${{ matrix.line }} ${{ matrix.chart }} ${{ matrix.builds.datacenter.version || matrix.builds.enterprise.version }}
     needs: plan
     if: ${{ fromJSON(needs.plan.outputs.count) > 0 }}
-    runs-on: warp-custom-ubuntu-24-04
+    # The Data Center scenario requests ~20Gi: the 32 GiB runner.
+    runs-on: ${{ matrix.chart == 'sonarqube-dce' && 'warp-custom-ubuntu-24-04-l' || 'warp-custom-ubuntu-24-04' }}
     permissions:
       id-token: write
       contents: read
