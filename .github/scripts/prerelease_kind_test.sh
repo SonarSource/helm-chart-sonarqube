@@ -50,6 +50,7 @@ remove() {
 
 # A failed command fails its scenario only: the loop goes on with the next one.
 failures=0
+initial=$(releases) || initial=unknown
 while read -r entry; do
   scenario=$(jq -r .scenario <<< "${entry}")
   chart_dir=$(jq -r .chart_dir <<< "${entry}")
@@ -64,7 +65,11 @@ while read -r entry; do
       result="ct install failed"
     fi
     # The release this install created, not one an earlier scenario left behind.
-    new=$(comm -13 <(echo "${before}") <(releases || true) | grep . || true)
+    if after=$(releases); then
+      new=$(comm -13 <(echo "${before}") <(echo "${after}") | grep . || true)
+    elif [[ "${result}" == ok ]]; then
+      result="could not list the ${CHART} releases after the install"
+    fi
   fi
   release=$(head -n 1 <<< "${new}")
   if [[ "${result}" == ok && -z "${release}" ]]; then
@@ -87,5 +92,12 @@ while read -r entry; do
     failures=$((failures + 1))
   fi
 done < "${PLAN_FILE}"
+
+# A release a scenario couldn't name (its listing failed) is removed here.
+if [[ "${initial}" != unknown ]] && left=$(releases); then
+  for created in $(comm -13 <(echo "${initial}") <(echo "${left}")); do
+    remove "${created}"
+  done
+fi
 
 [[ "${failures}" == 0 ]]
