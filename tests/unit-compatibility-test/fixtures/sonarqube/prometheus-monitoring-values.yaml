@@ -6,7 +6,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: prometheus-monitoring-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
     app.kubernetes.io/name: prometheus-monitoring-values.yaml
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 1057ad96014d4bee23593ccb401467ccc76a5bd07af52f0e3d783719e386ee0a
-        checksum/init-sysctl: 2924cbe9acbb88987699718208e215eae93bbe020da809f8640da473941dfbb7
-        checksum/plugins: bd66d6b766df3eb3fbabd5d3dea4fbd42ffee27e301bcdd75f54626b9c4677cb
-        checksum/secret: fcb9a53427f7d3273c11a3afae389566f6628caffe8af060e7a35af1eb38c8fe
+        checksum/config: 3d0852a5cad4d1721ddd7c02643a58c78178c76cd178476f8caabf18bc9056bf
+        checksum/init-sysctl: 7f38e9c9a6588355edb0b1a4ad20005d81b88acc10d4ec085c658b8178ada217
+        checksum/plugins: dd37178fe36d34e5675601f3658731e43ed828418dd2c889218a61d75bc6c87b
+        checksum/secret: 92e5a3109e3361fc8be72a00d3f7600adf948ba5b0e9e2fd53147deb7d89d6a5
       labels:
         app: sonarqube
         release: prometheus-monitoring-values.yaml
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -336,7 +336,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: prometheus-monitoring-values.yaml
     heritage: Helm
 spec:

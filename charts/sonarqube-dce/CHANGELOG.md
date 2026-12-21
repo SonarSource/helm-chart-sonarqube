@@ -1,6 +1,10 @@
 # SonarQube Chart Changelog
 All changes to this chart will be documented in this file.
 
+## [2026.6.1001]
+* Upgrade Chart's version to 2026.6.1001
+* Upgrade the Agent Orchestrator to 2026.6.1
+
 ## [2026.6.1000]
 * Upgrade SonarQube Server to 2026.6.0
 * Update Agent Orchestrator, Hunter Agent, Remediation Agent and Vortex to 2026.6.0

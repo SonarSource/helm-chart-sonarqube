@@ -6,7 +6,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-init-fs
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 data:
@@ -70,7 +70,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 data:
@@ -117,7 +117,7 @@ metadata:
   name: pvc-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 data:
@@ -131,7 +131,7 @@ metadata:
   name: pvc-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
   annotations:
@@ -151,7 +151,7 @@ metadata:
   name: pvc-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 spec:
@@ -173,7 +173,7 @@ metadata:
   name: pvc-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
     app.kubernetes.io/name: pvc-values.yaml
@@ -193,11 +193,11 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 98c23ce675f89628da0d06ac1e82b2b10bad84b0dbe16f909bc585dfffbd9d04
-        checksum/init-fs: 79ac1b50fc2d4e46d8f0eea9ef86bc3b3a305aa97b0e7de1f6423a0922be2f56
-        checksum/init-sysctl: 4dde9c93e2649183183cb5cf46a87a5bfbcafc11467752f1a163556779411adb
-        checksum/plugins: d0a8f107f1760ad268e7ccad74782ddfc21c6d79299868f92e28d7f4bd57526d
-        checksum/secret: 99e3378b04635ab6bd5aac037303150afd576be90a6d1b29fc38966d548303d7
+        checksum/config: 0eca4cd7cbc1065d3bde671cecf88955568810d83549495218bbff6e428234cb
+        checksum/init-fs: af2199a89266f36a93b2208079067114b8956a523f28397eec13842a06ba6fd8
+        checksum/init-sysctl: 3c79082ec8e2eca111de70d711bf53c08b295b9685642edc8f9df82d01e95a38
+        checksum/plugins: e35c8198a31f56fce4fe4b9aa47a1fdd10a871d11a9f7dd52f4c6f39f112f673
+        checksum/secret: 7af3ac73cd83d1aebcc54df7422548ddf6509757cd561b0d933f0c775e45a19b
       labels:
         app: sonarqube
         release: pvc-values.yaml
@@ -277,7 +277,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -385,7 +385,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: pvc-values.yaml
     heritage: Helm
 spec:

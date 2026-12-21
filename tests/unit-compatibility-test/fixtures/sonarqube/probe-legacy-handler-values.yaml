@@ -6,7 +6,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: probe-legacy-handler-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
     app.kubernetes.io/name: probe-legacy-handler-values.yaml
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 96f191db85f295c45c615b299e9246a685e4930d6298827d8f9d28c263578836
-        checksum/init-sysctl: 1bb1bd75eca0c0e74ffc1bbf7b8d13f547b0b1c942f28d4f1b65ae16267fc365
-        checksum/plugins: 259f883fd80dfeefbe73dd82edc1a4a5ee9203585be5cc22370dab5651405b92
-        checksum/secret: 456203ec1efa226618ba9b4102c30c23e446f5eff8dca1f28b2a79bc7df8b141
+        checksum/config: 382b039a3e94075c65b37fd9ed55d23b3500e4abea90e1027a016fd8e519343e
+        checksum/init-sysctl: a68c8ca46f3bcec41475d4048603afc3139ccdeef4304fec9ecce3824074c7d2
+        checksum/plugins: 009fe257206cf79f404c3ea27345198fc488a1079737597ad7870eecc887acad
+        checksum/secret: 2ded99806e6d0a3bed0dba8eb9dd65e921292c343dd30dc4889a8c73d9afff26
       labels:
         app: sonarqube
         release: probe-legacy-handler-values.yaml
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -308,7 +308,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-legacy-handler-values.yaml
     heritage: Helm
 spec:

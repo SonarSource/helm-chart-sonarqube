@@ -19,7 +19,7 @@ Please note that this chart does NOT support SonarQube Community, Developer, and
 | SonarQube Server application nodes | `sonarqube` | `2026.6.0-datacenter-app` |
 | SonarQube Server search nodes | `sonarqube` | `2026.6.0-datacenter-search` |
 | MCP Server | `sonarsource/sonarqube-mcp` | `2026.6.0` |
-| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.6.0` |
+| Agent Orchestrator | `sonarsource/sonarqube-agent-orchestrator` | `2026.6.1` |
 | Hunter Agent | `sonarsource/sonarqube-hunter-agent` | `2026.6.0` |
 | Remediation Agent | `sonarsource/sonarqube-remediation-agent` | `2026.6.0` |
 | Vortex | `sonarsource/sonar-vortex` | `2026.6.0` |
@@ -1483,7 +1483,7 @@ See [Agentic features](#agentic-features) for how to enable and configure these 
 | `<hunterAgent\|remediationAgent>.serviceAccount.automountToken`  | Automount the ServiceAccount token into the pod; needed for IRSA                                                                          | `false`                                                                        |
 | `<hunterAgent\|remediationAgent>.serviceAccount.annotations`     | Annotations for that ServiceAccount (e.g. an IRSA role ARN)                                                                              | `{}`                                                                           |
 | `agentOrchestrator.image.repository`                                  | Agent Orchestrator image repository (required when enabled)                                                                              | `"sonarsource/sonarqube-agent-orchestrator"`                                   |
-| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.6.0"` |
+| `agentOrchestrator.image.tag`                                         | Agent Orchestrator image tag                                                                                                             | `"2026.6.1"` |
 | `agentOrchestrator.image.pullPolicy`                                  | Agent Orchestrator image pull policy                                                                                                     | `IfNotPresent`                                                                 |
 | `agentOrchestrator.image.pullSecrets`                                 | imagePullSecrets for the orchestrator image                                                                                              | `nil`                                                                          |
 | `hunterAgent.image.repository`                                        | Hunter Agent image repository (required when enabled)                                                                                    | `"sonarsource/sonarqube-hunter-agent"`                                         |
