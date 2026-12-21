@@ -6,7 +6,7 @@ metadata:
   name: ingress-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: ingress-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: ingress-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: ingress-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: ingress-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: ingress-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: ingress-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
     app.kubernetes.io/name: ingress-values.yaml
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 977b7956e81046248d36e77956ba9816eaa6a1c7c88673220ccd4688149f9992
-        checksum/init-sysctl: 07210924d2ddb112d10da73c09a34d8ea3a709142a481ac2b60d3315b2c73bd1
-        checksum/plugins: b4a71f86e81d35cf091fa72367594d75232c3913b152ede212a98469dbd4a3b4
-        checksum/secret: 02695c83d803baa9a3aad2d47eae5d853391a28c753d758642108bfb552e2855
+        checksum/config: 658b1eeef276353b617c2ff5db9c69a971f08dcd6f8efaa6c25bd84fbdb1e293
+        checksum/init-sysctl: 82be4bc642f3fd335ec8eb695fdb7d53f06a787a48c586326357df9519e9c585
+        checksum/plugins: b510ca3d08554321fe11594aa13d9e8f616ba0e749cc81b864511666fe456ff8
+        checksum/secret: 2ec220988f7f01f93502b1911a57c86585898a68345f57e1bdc464b518481ff0
       labels:
         app: sonarqube
         release: ingress-values.yaml
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -305,7 +305,7 @@ metadata:
   name: ingress-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
     traffic-type: external
@@ -342,7 +342,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: ingress-values.yaml
     heritage: Helm
 spec:

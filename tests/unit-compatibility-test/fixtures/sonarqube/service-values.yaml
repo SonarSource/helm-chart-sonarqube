@@ -6,7 +6,7 @@ metadata:
   name: service-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: service-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: service-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: service-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: service-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: service-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
     mylabel: "tutu"
@@ -144,7 +144,7 @@ metadata:
   name: service-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
     app.kubernetes.io/name: service-values.yaml
@@ -164,10 +164,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: 5084dfbe4d0bc0d512017f1b23f1174a4645f01670dc8e354cf196e666d8c366
-        checksum/init-sysctl: 06571e082bb4cd31dade6a2c49fde89d5a3c813d0103e714b0f4bd59ab5ae2d0
-        checksum/plugins: fe2586a759b006dbc5cd3b06144b0ea244eb34266ef6a99c9ecfa378b73da933
-        checksum/secret: 52b82976cbfaaaecc15f7ef6cb7084430341f360c07600ee00a57cdd746f44d6
+        checksum/config: daf8aa28e0df1251506e2430e86d41e181f4f27b9606fa710f8b6a4c07f39a39
+        checksum/init-sysctl: 3b54f9930d31f6637792915fdede5e793955740021717c4f62d83dc422571eec
+        checksum/plugins: e0adc499504757b5da476c36db5adbcbeaaf2ca2a813bc061ef68e2d80a19b20
+        checksum/secret: e96dd5a6594e5c6842e585aa72257db9dff214f25c0cd1a81532fa7febbd54ab
       labels:
         app: sonarqube
         release: service-values.yaml
@@ -213,7 +213,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -315,7 +315,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: service-values.yaml
     heritage: Helm
 spec:

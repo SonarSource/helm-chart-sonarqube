@@ -6,7 +6,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube-monitoring-passcode
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 type: Opaque
@@ -21,7 +21,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube-http-proxies
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 type: Opaque
@@ -40,7 +40,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube-config
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 data:
@@ -54,7 +54,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube-init-sysctl
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 data:
@@ -101,7 +101,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube-install-plugins
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 data:
@@ -115,7 +115,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 spec:
@@ -137,7 +137,7 @@ metadata:
   name: probe-override-values.yaml-sonarqube
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
     app.kubernetes.io/name: probe-override-values.yaml
@@ -157,10 +157,10 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: fa36b7e231bb6aa871c41f5a20a2124c5ca9db231a03213cffeb4bed72b3b473
-        checksum/init-sysctl: 1bfe1de175f82a6bb230675ba4402e90c69be7d1b550717129bdcd30b4aa795c
-        checksum/plugins: 01fd68dffa3baf93e417eef1ad08f3a624d427719aaacac910bdc082e17d969d
-        checksum/secret: 6717c4e9c510909240ebab080ffab9a1a5f62b92b7d4c4fdcabf28c9cfa2d48c
+        checksum/config: a6d5657caa9f18e18aa5b48da3d34c254d9613ee3963e5b762fefd5a17d73c7c
+        checksum/init-sysctl: a13f62efbcbb5af3571566acf62d7b334678acd61587acbebc74806c81d165fb
+        checksum/plugins: 9b23283fa1f706a268ba8cb140b5c44ce5c2ba10d50005738e032107944c716d
+        checksum/secret: 690f7ffc246954f7854106c3766104f57505b39dae226b979b63e86d00908e1a
       labels:
         app: sonarqube
         release: probe-override-values.yaml
@@ -206,7 +206,7 @@ spec:
               memory: 4096M
           env:
             - name: SONAR_HELM_CHART_VERSION
-              value: 2026.6.1000
+              value: 2026.6.1001
             - name: SONAR_WEB_SYSTEMPASSCODE
               valueFrom:
                 secretKeyRef:
@@ -300,7 +300,7 @@ metadata:
     "sidecar.istio.io/inject": "false"
   labels:
     app: sonarqube
-    chart: sonarqube-2026.6.1000
+    chart: sonarqube-2026.6.1001
     release: probe-override-values.yaml
     heritage: Helm
 spec:
