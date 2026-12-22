@@ -15,9 +15,9 @@ func TestAgentOrchestratorPrivateCATruststore(t *testing.T) {
 				values := map[string]string{}
 				if customCA {
 					name = "with CA and extra volume"
-					values["agentOrchestrator.extraVolumes[0].name"] = "custom-ca"
+					values["agentOrchestrator.extraVolumes[0].name"] = customCAVolumeName
 					values["agentOrchestrator.extraVolumes[0].secret.secretName"] = "private-ca"
-					values["agentOrchestrator.extraVolumeMounts[0].name"] = "custom-ca"
+					values["agentOrchestrator.extraVolumeMounts[0].name"] = customCAVolumeName
 					values["agentOrchestrator.extraVolumeMounts[0].mountPath"] = "/custom-ca"
 					values["agentOrchestrator.extraVolumeMounts[0].readOnly"] = "true"
 				}
@@ -25,14 +25,14 @@ func TestAgentOrchestratorPrivateCATruststore(t *testing.T) {
 					pod := renderAgentOrchestrator(t, chart, values).Spec.Template.Spec
 					container := pod.Containers[0]
 					mounts := agentVolumeMountsByName(container.VolumeMounts)
-					require.Contains(t, mounts, "orchestrator-truststore")
-					mount := mounts["orchestrator-truststore"]
+					require.Contains(t, mounts, orchestratorTruststoreVolumeName)
+					mount := mounts[orchestratorTruststoreVolumeName]
 					assert.Equal(t, "/opt/java/openjdk/lib/security/cacerts", mount.MountPath)
 					assert.Equal(t, "cacerts", mount.SubPath)
 					assert.False(t, mount.ReadOnly)
 					require.NotNil(t, container.SecurityContext.ReadOnlyRootFilesystem)
 					assert.True(t, *container.SecurityContext.ReadOnlyRootFilesystem)
-					volume := agentVolumesByName(pod.Volumes)["orchestrator-truststore"]
+					volume := agentVolumesByName(pod.Volumes)[orchestratorTruststoreVolumeName]
 					require.NotNil(t, volume.EmptyDir)
 					assert.Equal(t, "10Mi", volume.EmptyDir.SizeLimit.String())
 					require.NotEmpty(t, pod.InitContainers)
@@ -48,8 +48,8 @@ func TestAgentOrchestratorPrivateCATruststore(t *testing.T) {
 					assert.Equal(t, mount.Name, init.VolumeMounts[0].Name)
 					assert.Equal(t, "/orchestrator-truststore", init.VolumeMounts[0].MountPath)
 					if customCA {
-						assert.Equal(t, "/custom-ca", mounts["custom-ca"].MountPath)
-						assert.True(t, mounts["custom-ca"].ReadOnly)
+						assert.Equal(t, "/custom-ca", mounts[customCAVolumeName].MountPath)
+						assert.True(t, mounts[customCAVolumeName].ReadOnly)
 					}
 				})
 			}
@@ -65,8 +65,8 @@ func TestAgentOrchestratorWritableRootSkipsTruststoreCopy(t *testing.T) {
 				{"agentOrchestrator.containerSecurityContext": "null"},
 			} {
 				pod := renderAgentOrchestrator(t, chart, values).Spec.Template.Spec
-				assert.NotContains(t, agentVolumeMountsByName(pod.Containers[0].VolumeMounts), "orchestrator-truststore")
-				assert.NotContains(t, agentVolumesByName(pod.Volumes), "orchestrator-truststore")
+				assert.NotContains(t, agentVolumeMountsByName(pod.Containers[0].VolumeMounts), orchestratorTruststoreVolumeName)
+				assert.NotContains(t, agentVolumesByName(pod.Volumes), orchestratorTruststoreVolumeName)
 				for _, init := range pod.InitContainers {
 					assert.NotEqual(t, "init-orchestrator-truststore", init.Name)
 				}
