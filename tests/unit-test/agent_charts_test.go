@@ -6,6 +6,31 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// Values keys, fixture/template paths and literal values shared by the agent orchestrator
+// dependency validation, CA truststore, Istio sidecar injection and values schema tests, kept in
+// one place so changing one of them doesn't require touching every test file that asserts on it.
+const (
+	agentOrchestratorTemplate             = "templates/agent-orchestrator.yaml"
+	jdbcOverwriteJdbcURLKey               = "jdbcOverwrite.jdbcUrl"
+	jdbcOverwriteEnabledKey               = "jdbcOverwrite.enabled"
+	hunterAgentEnabledKey                 = "hunterAgent.enabled"
+	remediationAgentEnabledKey            = "remediationAgent.enabled"
+	agentOrchestratorEnabledKey           = "agentOrchestrator.enabled"
+	agentOrchestratorImageRepositoryKey   = "agentOrchestrator.image.repository"
+	exampleAgentOrchestratorImage         = "example.com/agent-orchestrator"
+	agenticSigningSecretExistingSecretKey = "agenticSigningSecret.existingSecret"
+	agentOrchestratorStorageBucketKey     = "agentOrchestrator.storage.bucket"
+	agentOrchestratorCoreDbJdbcURLKey     = "agentOrchestrator.coreDb.jdbcUrl"
+	agentOrchestratorCoreDbEndpointKey    = "agentOrchestrator.coreDb.endpoint"
+	agentOrchestratorCoreDbNameKey        = "agentOrchestrator.coreDb.name"
+	customCAVolumeName                    = "custom-ca"
+	orchestratorTruststoreVolumeName      = "orchestrator-truststore"
+	istioMeshSidecarMeshPortKey           = "istio.meshSidecar.meshPort"
+	sidecarIstioInjectAnnotation          = "sidecar.istio.io/inject"
+	istioEnabledKey                       = "istio.enabled"
+	gvisorIstioSidecarOffFixture          = "gvisor-istio-sidecar-off.yaml"
+)
+
 // agentVolumeMountsByName / agentVolumesByName index a pod's mounts and volumes by name, so a test
 // can assert on the one entry it is about without also pinning every unrelated entry another
 // feature legitimately adds to the same pod.

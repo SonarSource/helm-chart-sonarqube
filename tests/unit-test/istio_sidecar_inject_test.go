@@ -52,7 +52,7 @@ func renderWorkloadMeta(t *testing.T, chart agentChart, template string, setValu
 // can only pre-filter on labels, never annotations (see sonarqube.istio.sidecarInjectAnnotation).
 func TestIstioSidecarInjectAnnotation(t *testing.T) {
 	shared := []istioInjectCase{
-		{"agentOrchestrator", "templates/agent-orchestrator.yaml", nil},
+		{"agentOrchestrator", agentOrchestratorTemplate, nil},
 		{"vortex", "templates/vortex.yaml", nil},
 		{"agentEgressProxy", "templates/agent-egress-proxy.yaml", nil},
 		{"mcp", "templates/mcp.yaml", map[string]string{"mcp.enabled": "true"}},
@@ -66,8 +66,8 @@ func TestIstioSidecarInjectAnnotation(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
 					meta := renderWorkloadMeta(t, chart, tc.template, tc.setValues)
-					assert.Equal(t, "true", meta.Annotations["sidecar.istio.io/inject"])
-					assert.Equal(t, "true", meta.Labels["sidecar.istio.io/inject"])
+					assert.Equal(t, "true", meta.Annotations[sidecarIstioInjectAnnotation])
+					assert.Equal(t, "true", meta.Labels[sidecarIstioInjectAnnotation])
 				})
 			}
 		})
@@ -79,9 +79,9 @@ func TestIstioSidecarInjectAnnotation(t *testing.T) {
 func TestIstioSidecarInjectAnnotationOffWhenIstioDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			meta := renderWorkloadMeta(t, chart, "templates/agent-orchestrator.yaml", map[string]string{"istio.enabled": "false"})
-			assert.NotContains(t, meta.Annotations, "sidecar.istio.io/inject")
-			assert.NotContains(t, meta.Labels, "sidecar.istio.io/inject")
+			meta := renderWorkloadMeta(t, chart, agentOrchestratorTemplate, map[string]string{istioEnabledKey: "false"})
+			assert.NotContains(t, meta.Annotations, sidecarIstioInjectAnnotation)
+			assert.NotContains(t, meta.Labels, sidecarIstioInjectAnnotation)
 		})
 	}
 }
@@ -93,9 +93,9 @@ func TestIstioSidecarInjectAnnotationOffWhenIstioDisabled(t *testing.T) {
 func TestIstioSidecarInjectAnnotationGvisorRuntimeStaysExcluded(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter", nil)
-			assert.Equal(t, "false", deployment.Spec.Template.Annotations["sidecar.istio.io/inject"])
-			assert.Equal(t, "false", deployment.Spec.Template.Labels["sidecar.istio.io/inject"])
+			deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarOffFixture, "hunter", nil)
+			assert.Equal(t, "false", deployment.Spec.Template.Annotations[sidecarIstioInjectAnnotation])
+			assert.Equal(t, "false", deployment.Spec.Template.Labels[sidecarIstioInjectAnnotation])
 		})
 	}
 }
@@ -105,10 +105,10 @@ func TestIstioSidecarInjectAnnotationGvisorRuntimeStaysExcluded(t *testing.T) {
 func TestIstioSidecarInjectAnnotationRuntimeInjectedWithoutGvisor(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter",
+			deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarOffFixture, "hunter",
 				map[string]string{"gvisor.enabled": "false"})
-			assert.Equal(t, "true", deployment.Spec.Template.Annotations["sidecar.istio.io/inject"])
-			assert.Equal(t, "true", deployment.Spec.Template.Labels["sidecar.istio.io/inject"])
+			assert.Equal(t, "true", deployment.Spec.Template.Annotations[sidecarIstioInjectAnnotation])
+			assert.Equal(t, "true", deployment.Spec.Template.Labels[sidecarIstioInjectAnnotation])
 		})
 	}
 }
@@ -126,19 +126,19 @@ func TestIstioSidecarInjectAnnotationRuntimeInjectedWithoutGvisor(t *testing.T) 
 func TestIstioSidecarInjectRuntimeExcludedWhenIstioDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			off := map[string]string{"istio.enabled": "false"}
+			off := map[string]string{istioEnabledKey: "false"}
 			for _, gvisor := range []string{"true", "false"} {
 				t.Run("gvisor="+gvisor, func(t *testing.T) {
-					setValues := map[string]string{"istio.enabled": "false", "gvisor.enabled": gvisor}
-					deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter", setValues)
-					assert.Equal(t, "false", deployment.Spec.Template.Annotations["sidecar.istio.io/inject"])
-					assert.Equal(t, "false", deployment.Spec.Template.Labels["sidecar.istio.io/inject"])
+					setValues := map[string]string{istioEnabledKey: "false", "gvisor.enabled": gvisor}
+					deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarOffFixture, "hunter", setValues)
+					assert.Equal(t, "false", deployment.Spec.Template.Annotations[sidecarIstioInjectAnnotation])
+					assert.Equal(t, "false", deployment.Spec.Template.Labels[sidecarIstioInjectAnnotation])
 				})
 			}
 			// The contrast is the point: a trusted workload keeps no opinion on the same path.
-			meta := renderWorkloadMeta(t, chart, "templates/agent-orchestrator.yaml", off)
-			assert.NotContains(t, meta.Annotations, "sidecar.istio.io/inject")
-			assert.NotContains(t, meta.Labels, "sidecar.istio.io/inject")
+			meta := renderWorkloadMeta(t, chart, agentOrchestratorTemplate, off)
+			assert.NotContains(t, meta.Annotations, sidecarIstioInjectAnnotation)
+			assert.NotContains(t, meta.Labels, sidecarIstioInjectAnnotation)
 		})
 	}
 }
@@ -151,9 +151,9 @@ func TestIstioSidecarInjectRuntimeExcludedWhenIstioDisabled(t *testing.T) {
 func TestIstioSidecarInjectEgressProxyExcludedWhenIstioDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			meta := renderWorkloadMeta(t, chart, "templates/agent-egress-proxy.yaml", map[string]string{"istio.enabled": "false"})
-			assert.Equal(t, "false", meta.Annotations["sidecar.istio.io/inject"])
-			assert.Equal(t, "false", meta.Labels["sidecar.istio.io/inject"])
+			meta := renderWorkloadMeta(t, chart, "templates/agent-egress-proxy.yaml", map[string]string{istioEnabledKey: "false"})
+			assert.Equal(t, "false", meta.Annotations[sidecarIstioInjectAnnotation])
+			assert.Equal(t, "false", meta.Labels[sidecarIstioInjectAnnotation])
 		})
 	}
 }
