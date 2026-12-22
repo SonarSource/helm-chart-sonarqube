@@ -25,6 +25,42 @@ const (
 	// agenticKeyVolumeName is the volume every agent-side consumer and SQS project its derived
 	// keys through.
 	agenticKeyVolumeName = "agentic-keys"
+
+	// Fixture files repeated across the key-derivation tests in this file.
+	agentAllDisabledFixture     = "agent-all-disabled.yaml"
+	agentRuntimesEnabledFixture = "agent-runtimes-enabled.yaml"
+	gvisorHunterOnlyFixture     = "gvisor-hunter-only.yaml"
+	vortexEnabledKeysFixture    = "vortex-enabled.yaml"
+
+	// agentKeyDerivationHookNameSuffix is the suffix sonarqube.agentKeyDerivation.fullname appends
+	// to the chart's fullname, making the hook's resources distinct from the chart's own.
+	agentKeyDerivationHookNameSuffix = "-agent-key-derivation"
+
+	// agentOrchestratorTemplatePath and agentRuntimeTemplatePath are the templates rendering the
+	// orchestrator Deployment and the per-family runtime workloads respectively.
+	agentOrchestratorTemplatePath = "templates/agent-orchestrator.yaml"
+	agentRuntimeTemplatePath      = "templates/agent-runtime.yaml"
+
+	// agenticKeysMountPath is where every agent-side consumer (orchestrator, hunter, remediation,
+	// vortex) mounts its derived signing keys; SQS mounts them elsewhere (see appTemplate cases).
+	agenticKeysMountPath = "/etc/agentic/keys"
+
+	// Derived-key labels from the distribution matrix (EA-791/ADR-10), named after the hop or
+	// purpose they cover.
+	hopOrchestratorToHunter      = "orchestrator-to-hunter"
+	hopOrchestratorToRemediation = "orchestrator-to-remediation"
+	hopAgenticShared             = "agentic-shared"
+	hopHunterToOrchestrator      = "hunter-to-orchestrator"
+	hopRemediationToOrchestrator = "remediation-to-orchestrator"
+	hopOrchestratorJobCapability = "orchestrator-job-capability"
+	hopRemediationToSQS          = "remediation-to-sqs"
+
+	agentKeyDerivationImageTagKey          = "agentKeyDerivation.image.tag"
+	agentKeyDerivationServiceAccountCreate = "agentKeyDerivation.serviceAccount.create"
+	sonarqubeReleaseServiceAccountName     = "sonarqube-release"
+
+	sonarAgenticSigningSecretFileProperty      = "sonar.agentic.signing.secretFile"
+	sonarAgenticOrchestratorSigningKeyPathProp = "sonar.agentic.orchestrator.signingKeyPath"
 )
 
 // agenticKeyCharts is the subset of agentCharts that derive and mount agentic signing keys. Every
@@ -136,11 +172,11 @@ func TestAgentKeyDerivationRendersOnlyWhenAgenticEnabled(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			// A template that renders empty is reported by Helm as an error rather than an empty
 			// success - the same convention the other agentic no-render tests rely on.
-			output, err := renderKeyDerivation(t, chart, "agent-all-disabled.yaml", nil)
+			output, err := renderKeyDerivation(t, chart, agentAllDisabledFixture, nil)
 			require.Error(t, err, "nothing agentic is enabled, so nothing should render")
 			assert.Empty(t, strings.TrimSpace(output))
 
-			output, err = renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", nil)
+			output, err = renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, nil)
 			require.NoError(t, err)
 			assert.ElementsMatch(t, []string{"Job", "ServiceAccount", "Role", "RoleBinding"}, renderedKinds(t, output))
 		})
@@ -154,9 +190,9 @@ func TestAgentKeyDerivationRendersOnlyWhenAgenticEnabled(t *testing.T) {
 func TestAgentKeyDerivationIsAPreInstallHook(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil)
+			job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil)
 
-			assert.Equal(t, chart.fullnamePrefix()+"-agent-key-derivation", job.Name)
+			assert.Equal(t, chart.fullnamePrefix()+agentKeyDerivationHookNameSuffix, job.Name)
 			assert.Equal(t, "pre-install, pre-upgrade", job.Annotations["helm.sh/hook"])
 			assert.Equal(t, "0", job.Annotations["helm.sh/hook-weight"])
 			assert.Equal(t, "before-hook-creation, hook-succeeded", job.Annotations["helm.sh/hook-delete-policy"])
@@ -178,7 +214,7 @@ func TestAgentKeyDerivationIsAPreInstallHook(t *testing.T) {
 func TestAgentKeyDerivationRBACPrecedesTheJob(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", nil)
+			output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, nil)
 			require.NoError(t, err)
 
 			var kinds []string
@@ -215,7 +251,7 @@ func TestAgentKeyDerivationRBACPrecedesTheJob(t *testing.T) {
 func TestAgentKeyDerivationRoleIsLeastPrivilege(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", nil)
+			output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, nil)
 			require.NoError(t, err)
 			assert.NotContains(t, output, "kind: ClusterRole", "the hook only ever writes in the release namespace")
 
@@ -259,7 +295,7 @@ func TestAgentKeyDerivationRoleIsLeastPrivilege(t *testing.T) {
 func TestAgentKeyDerivationRoleResourceNamesTrackEnabledConsumers(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderKeyDerivation(t, chart, "gvisor-hunter-only.yaml", nil)
+			output, err := renderKeyDerivation(t, chart, gvisorHunterOnlyFixture, nil)
 			require.NoError(t, err)
 
 			var role rbacv1.Role
@@ -297,38 +333,38 @@ func TestAgentKeyDerivationDistributesKeysPerHop(t *testing.T) {
 			}{
 				{
 					name:    "every component enabled",
-					fixture: "agent-runtimes-enabled.yaml",
+					fixture: agentRuntimesEnabledFixture,
 					want: map[string][]string{
-						"orchestrator": {"orchestrator-to-hunter", "orchestrator-to-remediation", "agentic-shared",
+						"orchestrator": {hopOrchestratorToHunter, hopOrchestratorToRemediation, hopAgenticShared,
 							// The inbound half of artifact-locator renewal (EA-968): the
 							// orchestrator verifies each runtime's renewal request with that
 							// runtime's own key, and signs the per-job capability token with a key
 							// no other consumer may hold - see the "orchestrator only" assertion
 							// in TestAgenticKeysNeverCrossHops.
-							"hunter-to-orchestrator", "remediation-to-orchestrator", "orchestrator-job-capability"},
-						"hunter":      {"orchestrator-to-hunter", "hunter-to-orchestrator"},
-						"remediation": {"orchestrator-to-remediation", "remediation-to-sqs", "remediation-to-orchestrator"},
+							hopHunterToOrchestrator, hopRemediationToOrchestrator, hopOrchestratorJobCapability},
+						"hunter":      {hopOrchestratorToHunter, hopHunterToOrchestrator},
+						"remediation": {hopOrchestratorToRemediation, hopRemediationToSQS, hopRemediationToOrchestrator},
 						// SQS verifies the remediation-to-sqs hop but does not mount its key: it
 						// holds the instance secret and re-derives that one in-process.
-						"sqs":    {"agentic-shared"},
-						"vortex": {"agentic-shared"},
+						"sqs":    {hopAgenticShared},
+						"vortex": {hopAgenticShared},
 					},
 				},
 				{
 					// Hunter never talks to SQS, so remediation-to-sqs must not be derived at all
 					// here - and with no Vortex there is no Vortex Secret to write.
 					name:    "hunter only",
-					fixture: "gvisor-hunter-only.yaml",
+					fixture: gvisorHunterOnlyFixture,
 					want: map[string][]string{
 						// remediation-to-orchestrator is here despite there being no remediation
 						// runtime, and that is deliberate: the orchestrator's inbound verification
 						// config reads both runtimes' keys unconditionally at startup and fails to
 						// boot if either path is blank. Gating this label on remediationAgent.enabled
 						// would CrashLoop every single-family install.
-						"orchestrator": {"orchestrator-to-hunter", "agentic-shared",
-							"hunter-to-orchestrator", "remediation-to-orchestrator", "orchestrator-job-capability"},
-						"hunter": {"orchestrator-to-hunter", "hunter-to-orchestrator"},
-						"sqs":    {"agentic-shared"},
+						"orchestrator": {hopOrchestratorToHunter, hopAgenticShared,
+							hopHunterToOrchestrator, hopRemediationToOrchestrator, hopOrchestratorJobCapability},
+						"hunter": {hopOrchestratorToHunter, hopHunterToOrchestrator},
+						"sqs":    {hopAgenticShared},
 					},
 				},
 				{
@@ -336,10 +372,10 @@ func TestAgentKeyDerivationDistributesKeysPerHop(t *testing.T) {
 					// exists - notably no orchestrator Secret, since there is no orchestrator pod
 					// to mount one.
 					name:    "vortex only",
-					fixture: "vortex-enabled.yaml",
+					fixture: vortexEnabledKeysFixture,
 					want: map[string][]string{
-						"sqs":    {"agentic-shared"},
-						"vortex": {"agentic-shared"},
+						"sqs":    {hopAgenticShared},
+						"vortex": {hopAgenticShared},
 					},
 				},
 			}
@@ -375,7 +411,7 @@ func TestAgenticKeySecretNamesSurviveALongReleaseName(t *testing.T) {
 			// the consumers, but still inside what Helm accepts as a release name.
 			longRelease := "sonarqube-agentic-release-with-a-long-name"
 
-			output, err := helm.RenderTemplateE(t, agentPropertiesOptions(chart, "agent-runtimes-enabled.yaml", nil),
+			output, err := helm.RenderTemplateE(t, agentPropertiesOptions(chart, agentRuntimesEnabledFixture, nil),
 				chart.path, longRelease, []string{keyDerivationHookTemplate})
 			require.NoError(t, err)
 			var job batchv1.Job
@@ -407,7 +443,7 @@ func TestAgentKeyDerivationFullnameSurvivesALongReleaseName(t *testing.T) {
 			mainFullname := longRelease + "-" + chart.name
 			require.Len(t, mainFullname, 63)
 
-			output, err := helm.RenderTemplateE(t, agentPropertiesOptions(chart, "agent-runtimes-enabled.yaml", nil),
+			output, err := helm.RenderTemplateE(t, agentPropertiesOptions(chart, agentRuntimesEnabledFixture, nil),
 				chart.path, longRelease, []string{keyDerivationHookTemplate})
 			require.NoError(t, err)
 			var job batchv1.Job
@@ -416,7 +452,7 @@ func TestAgentKeyDerivationFullnameSurvivesALongReleaseName(t *testing.T) {
 			assert.LessOrEqual(t, len(job.Name), 63, "%s is not a valid resource name", job.Name)
 			assert.NotEqual(t, mainFullname, job.Name,
 				"the hook's name must not collapse onto the chart's own fullname")
-			assert.True(t, strings.HasSuffix(job.Name, "-agent-key-derivation"),
+			assert.True(t, strings.HasSuffix(job.Name, agentKeyDerivationHookNameSuffix),
 				"truncating the prefix must not eat the suffix that makes this name distinct: got %q", job.Name)
 		})
 	}
@@ -442,14 +478,14 @@ func TestAgentKeyDerivationImage(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("defaults to the orchestrator image", func(t *testing.T) {
-				job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil)
+				job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil)
 				assert.Equal(t, "example.com/agent-orchestrator:42", job.Spec.Template.Spec.Containers[0].Image)
 			})
 
 			t.Run("own image wins", func(t *testing.T) {
-				job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", map[string]string{
+				job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, map[string]string{
 					"agentKeyDerivation.image.repository": "example.com/derive",
-					"agentKeyDerivation.image.tag":        "7",
+					agentKeyDerivationImageTagKey:         "7",
 					"agentKeyDerivation.image.pullPolicy": "Always",
 				})
 				container := job.Spec.Template.Spec.Containers[0]
@@ -458,7 +494,7 @@ func TestAgentKeyDerivationImage(t *testing.T) {
 			})
 
 			t.Run("vortex without an orchestrator uses its own image", func(t *testing.T) {
-				job := keyDerivationJob(t, chart, "vortex-enabled.yaml", nil)
+				job := keyDerivationJob(t, chart, vortexEnabledKeysFixture, nil)
 				assert.Equal(t, "example.com/agent-orchestrator:42", job.Spec.Template.Spec.Containers[0].Image,
 					"the vortex fixture sets agentKeyDerivation.image, not agentOrchestrator.image")
 			})
@@ -466,7 +502,7 @@ func TestAgentKeyDerivationImage(t *testing.T) {
 			// Fail closed: keys that never get derived would surface as pods stuck on a missing
 			// Secret, or - worse, on upgrade - as silently stale keys.
 			t.Run("fails closed with no image anywhere", func(t *testing.T) {
-				_, err := renderKeyDerivation(t, chart, "vortex-enabled.yaml", map[string]string{
+				_, err := renderKeyDerivation(t, chart, vortexEnabledKeysFixture, map[string]string{
 					"agentKeyDerivation.image.repository": "",
 					"agentOrchestrator.image.repository":  "",
 				})
@@ -478,17 +514,17 @@ func TestAgentKeyDerivationImage(t *testing.T) {
 			// "repo:" - an invalid reference no node can pull. Left unchecked the hook would hang
 			// until activeDeadlineSeconds and fail the release with a timeout instead of this.
 			t.Run("fails closed on an override repository with no tag", func(t *testing.T) {
-				_, err := renderKeyDerivation(t, chart, "vortex-enabled.yaml", map[string]string{
-					"agentKeyDerivation.image.tag": "",
+				_, err := renderKeyDerivation(t, chart, vortexEnabledKeysFixture, map[string]string{
+					agentKeyDerivationImageTagKey: "",
 				})
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), "agentKeyDerivation.image.tag")
+				assert.Contains(t, err.Error(), agentKeyDerivationImageTagKey)
 			})
 
 			// The orchestrator fallback is a different case: whether that image carries a tag is
 			// the orchestrator's own concern, and fixtures legitimately leave it unset.
 			t.Run("no tag on the fallback image is not our business", func(t *testing.T) {
-				job := keyDerivationJob(t, chart, "gvisor-hunter-only.yaml", map[string]string{
+				job := keyDerivationJob(t, chart, gvisorHunterOnlyFixture, map[string]string{
 					"agentOrchestrator.image.tag": "",
 				})
 				assert.Equal(t, "example.com/agent-orchestrator:", job.Spec.Template.Spec.Containers[0].Image)
@@ -502,7 +538,7 @@ func TestAgentKeyDerivationImage(t *testing.T) {
 func TestAgenticSigningRequiresAnInstanceSecret(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			_, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", map[string]string{
+			_, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, map[string]string{
 				"agenticSigningSecret.existingSecret": "",
 			})
 			require.Error(t, err)
@@ -519,11 +555,11 @@ func TestAgentKeyDerivationDisabledStillMountsKeys(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{"agentKeyDerivation.enabled": "false"}
 
-			output, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", setValues)
+			output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, setValues)
 			require.Error(t, err, "the operator owns key derivation, so the chart must not run it")
 			assert.Empty(t, strings.TrimSpace(output))
 
-			podSpec := agenticPodSpec(t, chart, "templates/agent-orchestrator.yaml", "agent-runtimes-enabled.yaml", setValues, "")
+			podSpec := agenticPodSpec(t, chart, agentOrchestratorTemplatePath, agentRuntimesEnabledFixture, setValues, "")
 			assert.Contains(t, agentVolumesByName(podSpec.Volumes), agenticKeyVolumeName,
 				"the keys are still expected to exist, just not to be created by us")
 		})
@@ -537,22 +573,22 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("dedicated by default", func(t *testing.T) {
-				job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil)
-				assert.Equal(t, chart.fullnamePrefix()+"-agent-key-derivation", job.Spec.Template.Spec.ServiceAccountName)
+				job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil)
+				assert.Equal(t, chart.fullnamePrefix()+agentKeyDerivationHookNameSuffix, job.Spec.Template.Spec.ServiceAccountName)
 			})
 
 			t.Run("create=false reuses the named release ServiceAccount", func(t *testing.T) {
 				setValues := map[string]string{
-					"agentKeyDerivation.serviceAccount.create": "false",
-					"serviceAccount.name":                      "sonarqube-release",
+					agentKeyDerivationServiceAccountCreate: "false",
+					"serviceAccount.name":                  sonarqubeReleaseServiceAccountName,
 				}
-				output, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", setValues)
+				output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, setValues)
 				require.NoError(t, err)
 				assert.ElementsMatch(t, []string{"Job", "Role", "RoleBinding"}, renderedKinds(t, output),
 					"no ServiceAccount of our own, but the reused account still has to be granted the Role")
 
-				job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", setValues)
-				assert.Equal(t, "sonarqube-release", job.Spec.Template.Spec.ServiceAccountName)
+				job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, setValues)
+				assert.Equal(t, sonarqubeReleaseServiceAccountName, job.Spec.Template.Spec.ServiceAccountName)
 			})
 
 			// The name override is what the create=false failure message tells operators to
@@ -560,17 +596,17 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 			// returns the identical failure.
 			t.Run("create=false honours agentKeyDerivation.serviceAccount.name", func(t *testing.T) {
 				setValues := map[string]string{
-					"agentKeyDerivation.serviceAccount.create": "false",
-					"agentKeyDerivation.serviceAccount.name":   "operator-bound-sa",
+					agentKeyDerivationServiceAccountCreate:   "false",
+					"agentKeyDerivation.serviceAccount.name": "operator-bound-sa",
 					// Deliberately different, to pin down which of the two wins.
-					"serviceAccount.name": "sonarqube-release",
+					"serviceAccount.name": sonarqubeReleaseServiceAccountName,
 				}
-				output, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", setValues)
+				output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, setValues)
 				require.NoError(t, err)
 				assert.ElementsMatch(t, []string{"Job", "Role", "RoleBinding"}, renderedKinds(t, output),
 					"the operator owns the account; we only bind the Role to it")
 
-				job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", setValues)
+				job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, setValues)
 				assert.Equal(t, "operator-bound-sa", job.Spec.Template.Spec.ServiceAccountName)
 			})
 
@@ -579,8 +615,8 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 			// names no account - would hand Secret-create access to every unrelated pod running
 			// as default.
 			t.Run("create=false without a name fails closed", func(t *testing.T) {
-				_, err := renderKeyDerivation(t, chart, "agent-runtimes-enabled.yaml", map[string]string{
-					"agentKeyDerivation.serviceAccount.create": "false",
+				_, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, map[string]string{
+					agentKeyDerivationServiceAccountCreate: "false",
 				})
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "'default' ServiceAccount")
@@ -593,12 +629,12 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 				for name, setValues := range map[string]map[string]string{
 					"dedicated": nil,
 					"reused": {
-						"agentKeyDerivation.serviceAccount.create": "false",
-						"serviceAccount.name":                      "sonarqube-release",
+						agentKeyDerivationServiceAccountCreate: "false",
+						"serviceAccount.name":                  sonarqubeReleaseServiceAccountName,
 					},
 				} {
 					t.Run(name, func(t *testing.T) {
-						job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", setValues)
+						job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, setValues)
 						automount := job.Spec.Template.Spec.AutomountServiceAccountToken
 						require.NotNil(t, automount, "the pod must not inherit the account's setting")
 						assert.True(t, *automount)
@@ -615,7 +651,7 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 func TestAgentKeyDerivationMountsTheInstanceSecret(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil)
+			job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil)
 			podSpec := job.Spec.Template.Spec
 
 			volume, ok := agentVolumesByName(podSpec.Volumes)["instance-secret"]
@@ -673,21 +709,21 @@ func TestAgenticKeysMountedPerConsumer(t *testing.T) {
 				mountPath   string
 				labels      []string
 			}{
-				{consumer: "orchestrator", template: "templates/agent-orchestrator.yaml", mountPath: "/etc/agentic/keys",
-					labels: []string{"orchestrator-to-hunter", "orchestrator-to-remediation", "agentic-shared",
-						"hunter-to-orchestrator", "remediation-to-orchestrator", "orchestrator-job-capability"}},
-				{consumer: "hunter", template: "templates/agent-runtime.yaml", familyLabel: "hunter", mountPath: "/etc/agentic/keys",
-					labels: []string{"orchestrator-to-hunter", "hunter-to-orchestrator"}},
-				{consumer: "remediation", template: "templates/agent-runtime.yaml", familyLabel: "remediation", mountPath: "/etc/agentic/keys",
-					labels: []string{"orchestrator-to-remediation", "remediation-to-sqs", "remediation-to-orchestrator"}},
-				{consumer: "vortex", template: "templates/vortex.yaml", mountPath: "/etc/agentic/keys",
-					labels: []string{"agentic-shared"}},
+				{consumer: "orchestrator", template: agentOrchestratorTemplatePath, mountPath: agenticKeysMountPath,
+					labels: []string{hopOrchestratorToHunter, hopOrchestratorToRemediation, hopAgenticShared,
+						hopHunterToOrchestrator, hopRemediationToOrchestrator, hopOrchestratorJobCapability}},
+				{consumer: "hunter", template: agentRuntimeTemplatePath, familyLabel: "hunter", mountPath: agenticKeysMountPath,
+					labels: []string{hopOrchestratorToHunter, hopHunterToOrchestrator}},
+				{consumer: "remediation", template: agentRuntimeTemplatePath, familyLabel: "remediation", mountPath: agenticKeysMountPath,
+					labels: []string{hopOrchestratorToRemediation, hopRemediationToSQS, hopRemediationToOrchestrator}},
+				{consumer: "vortex", template: "templates/vortex.yaml", mountPath: agenticKeysMountPath,
+					labels: []string{hopAgenticShared}},
 				{consumer: "sqs", template: chart.appTemplate, mountPath: "/opt/sonarqube/agentic-keys",
-					labels: []string{"agentic-shared"}},
+					labels: []string{hopAgenticShared}},
 			}
 			for _, tc := range cases {
 				t.Run(tc.consumer, func(t *testing.T) {
-					podSpec := agenticPodSpec(t, chart, tc.template, "agent-runtimes-enabled.yaml", nil, tc.familyLabel)
+					podSpec := agenticPodSpec(t, chart, tc.template, agentRuntimesEnabledFixture, nil, tc.familyLabel)
 
 					volume, ok := agentVolumesByName(podSpec.Volumes)[agenticKeyVolumeName]
 					require.True(t, ok, "%s does not mount its derived keys", tc.consumer)
@@ -718,15 +754,15 @@ func TestAgenticKeysNotMountedWithoutHops(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			// Vortex on its own: no orchestrator, no runtimes, so the SQS <-> remediation hop
 			// doesn't exist and the orchestrator has no keys of its own.
-			podSpec := agenticPodSpec(t, chart, chart.appTemplate, "vortex-enabled.yaml", nil, "")
+			podSpec := agenticPodSpec(t, chart, chart.appTemplate, vortexEnabledKeysFixture, nil, "")
 			volume, ok := agentVolumesByName(podSpec.Volumes)[agenticKeyVolumeName]
 			require.True(t, ok, "SQS still shares the agentic-shared key with Vortex")
 			require.NotNil(t, volume.Secret)
 			require.Len(t, volume.Secret.Items, 1)
-			assert.Equal(t, "agentic-shared", volume.Secret.Items[0].Key)
+			assert.Equal(t, hopAgenticShared, volume.Secret.Items[0].Key)
 
 			// Nothing agentic at all: no key material anywhere on the SQS pod.
-			podSpec = agenticPodSpec(t, chart, chart.appTemplate, "agent-all-disabled.yaml", nil, "")
+			podSpec = agenticPodSpec(t, chart, chart.appTemplate, agentAllDisabledFixture, nil, "")
 			assert.NotContains(t, agentVolumesByName(podSpec.Volumes), agenticKeyVolumeName)
 			assert.NotContains(t, agentVolumesByName(podSpec.Volumes), "agentic-instance-secret")
 		})
@@ -743,13 +779,13 @@ func TestAgenticKeysNotMountedWithoutHops(t *testing.T) {
 func TestAgenticSigningPathsInSonarProperties(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			props := appSonarProperties(t, chart, agentPropertiesOptions(chart, "agent-runtimes-enabled.yaml", nil))
-			assert.Equal(t, "/opt/sonarqube/agentic-secret/instance-secret", props["sonar.agentic.signing.secretFile"])
-			assert.Equal(t, "/opt/sonarqube/agentic-keys/agentic-shared", props["sonar.agentic.orchestrator.signingKeyPath"])
+			props := appSonarProperties(t, chart, agentPropertiesOptions(chart, agentRuntimesEnabledFixture, nil))
+			assert.Equal(t, "/opt/sonarqube/agentic-secret/instance-secret", props[sonarAgenticSigningSecretFileProperty])
+			assert.Equal(t, "/opt/sonarqube/agentic-keys/agentic-shared", props[sonarAgenticOrchestratorSigningKeyPathProp])
 
-			props = appSonarProperties(t, chart, agentPropertiesOptions(chart, "agent-all-disabled.yaml", nil))
-			assert.NotContains(t, props, "sonar.agentic.signing.secretFile")
-			assert.NotContains(t, props, "sonar.agentic.orchestrator.signingKeyPath")
+			props = appSonarProperties(t, chart, agentPropertiesOptions(chart, agentAllDisabledFixture, nil))
+			assert.NotContains(t, props, sonarAgenticSigningSecretFileProperty)
+			assert.NotContains(t, props, sonarAgenticOrchestratorSigningKeyPathProp)
 		})
 	}
 }
@@ -765,8 +801,8 @@ func TestAgenticSigningPathsInSonarProperties(t *testing.T) {
 func TestAgenticSigningPathsResolveToProjectedFiles(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			props := appSonarProperties(t, chart, agentPropertiesOptions(chart, "agent-runtimes-enabled.yaml", nil))
-			podSpec := agenticPodSpec(t, chart, chart.appTemplate, "agent-runtimes-enabled.yaml", nil, "")
+			props := appSonarProperties(t, chart, agentPropertiesOptions(chart, agentRuntimesEnabledFixture, nil))
+			podSpec := agenticPodSpec(t, chart, chart.appTemplate, agentRuntimesEnabledFixture, nil, "")
 			container := podSpec.Containers[0]
 
 			env := map[string]string{}
@@ -776,8 +812,8 @@ func TestAgenticSigningPathsResolveToProjectedFiles(t *testing.T) {
 			mounts := agentVolumeMountsByName(container.VolumeMounts)
 			volumes := agentVolumesByName(podSpec.Volumes)
 
-			t.Run("sonar.agentic.signing.secretFile", func(t *testing.T) {
-				property, envName := "sonar.agentic.signing.secretFile", "AGENTIC_SIGNING_SECRET_FILE"
+			t.Run(sonarAgenticSigningSecretFileProperty, func(t *testing.T) {
+				property, envName := sonarAgenticSigningSecretFileProperty, "AGENTIC_SIGNING_SECRET_FILE"
 				path := props[property]
 				require.NotEmpty(t, path, "%s is not in conf/sonar.properties", property)
 				assert.Equal(t, path, env[envName],
@@ -786,8 +822,8 @@ func TestAgenticSigningPathsResolveToProjectedFiles(t *testing.T) {
 				assertPathIsProjected(t, property, path, mounts, volumes)
 			})
 
-			t.Run("sonar.agentic.orchestrator.signingKeyPath", func(t *testing.T) {
-				property := "sonar.agentic.orchestrator.signingKeyPath"
+			t.Run(sonarAgenticOrchestratorSigningKeyPathProp, func(t *testing.T) {
+				property := sonarAgenticOrchestratorSigningKeyPathProp
 				path := props[property]
 				require.NotEmpty(t, path, "%s is not in conf/sonar.properties", property)
 				assert.NotContains(t, env, "AGENTIC_ORCHESTRATOR_SIGNING_KEY_PATH",
@@ -861,39 +897,39 @@ type agenticKeyEnvCase struct {
 
 func agenticKeyEnvCases(appTemplate string) []agenticKeyEnvCase {
 	return []agenticKeyEnvCase{
-		{name: "orchestrator", template: "templates/agent-orchestrator.yaml", want: map[string]string{
-			"AGENTIC_HUNTER_RUNTIME_SIGNING_KEY_PATH":      "orchestrator-to-hunter",
-			"AGENTIC_REMEDIATION_RUNTIME_SIGNING_KEY_PATH": "orchestrator-to-remediation",
-			"AGENTIC_SONARQUBE_SIGNING_KEY_PATH":           "agentic-shared",
+		{name: "orchestrator", template: agentOrchestratorTemplatePath, want: map[string]string{
+			"AGENTIC_HUNTER_RUNTIME_SIGNING_KEY_PATH":      hopOrchestratorToHunter,
+			"AGENTIC_REMEDIATION_RUNTIME_SIGNING_KEY_PATH": hopOrchestratorToRemediation,
+			"AGENTIC_SONARQUBE_SIGNING_KEY_PATH":           hopAgenticShared,
 			// agentic-shared twice over, and the only label in the chart that maps to more than
 			// one variable: the same key signs outbound calls to SonarQube and verifies inbound
 			// ones from it. The inbound variable is load-bearing beyond its own hop - it is what
 			// registers the orchestrator's SecurityFilterChain at all, so without it every
 			// SonarQube-facing endpoint answers 403 rather than merely skipping verification.
-			"AGENTIC_INBOUND_VERIFICATION_KEY_PATH": "agentic-shared",
+			"AGENTIC_INBOUND_VERIFICATION_KEY_PATH": hopAgenticShared,
 			// Inbound artifact-locator renewal (EA-968): one verification key per runtime family,
 			// both read unconditionally at startup, plus the signing key for the per-job
 			// capability token the orchestrator issues and later verifies itself.
-			"AGENTIC_INBOUND_HUNTER_VERIFICATION_KEY_PATH":      "hunter-to-orchestrator",
-			"AGENTIC_INBOUND_REMEDIATION_VERIFICATION_KEY_PATH": "remediation-to-orchestrator",
-			"AGENTIC_JOB_CAPABILITY_SIGNING_KEY_PATH":           "orchestrator-job-capability",
+			"AGENTIC_INBOUND_HUNTER_VERIFICATION_KEY_PATH":      hopHunterToOrchestrator,
+			"AGENTIC_INBOUND_REMEDIATION_VERIFICATION_KEY_PATH": hopRemediationToOrchestrator,
+			"AGENTIC_JOB_CAPABILITY_SIGNING_KEY_PATH":           hopOrchestratorJobCapability,
 		}},
-		{name: "hunter", template: "templates/agent-runtime.yaml", familyLabel: "hunter", want: map[string]string{
-			"AGENTIC_VERIFY_KEY_PATH":             "orchestrator-to-hunter",
-			"AGENT_ORCHESTRATOR_SIGNING_KEY_PATH": "hunter-to-orchestrator",
+		{name: "hunter", template: agentRuntimeTemplatePath, familyLabel: "hunter", want: map[string]string{
+			"AGENTIC_VERIFY_KEY_PATH":             hopOrchestratorToHunter,
+			"AGENT_ORCHESTRATOR_SIGNING_KEY_PATH": hopHunterToOrchestrator,
 		}, wantIDs: map[string]string{
 			// Only AGENTIC_VERIFY_KEY_PATH gets a companion ID var. AGENT_ORCHESTRATOR_SIGNING_KEY_PATH
 			// deliberately has none even though both runtimes spell it the same way: each runtime's
 			// main.py hardcodes its own OrchestratorSigningKeyId, so an ID var here would be a
 			// second, divergeable source of truth for something the image already knows.
-			"AGENTIC_VERIFY_KEY_ID": "orchestrator-to-hunter",
+			"AGENTIC_VERIFY_KEY_ID": hopOrchestratorToHunter,
 		}},
-		{name: "remediation", template: "templates/agent-runtime.yaml", familyLabel: "remediation", want: map[string]string{
-			"AGENTIC_VERIFY_KEY_PATH":              "orchestrator-to-remediation",
-			"REMEDIATION_AGENTIC_SIGNING_KEY_PATH": "remediation-to-sqs",
-			"AGENT_ORCHESTRATOR_SIGNING_KEY_PATH":  "remediation-to-orchestrator",
+		{name: "remediation", template: agentRuntimeTemplatePath, familyLabel: "remediation", want: map[string]string{
+			"AGENTIC_VERIFY_KEY_PATH":              hopOrchestratorToRemediation,
+			"REMEDIATION_AGENTIC_SIGNING_KEY_PATH": hopRemediationToSQS,
+			"AGENT_ORCHESTRATOR_SIGNING_KEY_PATH":  hopRemediationToOrchestrator,
 		}, wantIDs: map[string]string{
-			"AGENTIC_VERIFY_KEY_ID": "orchestrator-to-remediation",
+			"AGENTIC_VERIFY_KEY_ID": hopOrchestratorToRemediation,
 		}},
 		// SQS mounts agentic-shared (see keyLabels) but gets no path env var for it: it reads the
 		// path via the sonar.agentic.orchestrator.signingKeyPath property instead. Kept as an
@@ -905,7 +941,7 @@ func agenticKeyEnvCases(appTemplate string) []agenticKeyEnvCase {
 		// _KEY_ID companion: it uses the key for one thing, signing its own outbound calls, so the
 		// name is unambiguous.
 		{name: "vortex", template: "templates/vortex.yaml", want: map[string]string{
-			"AGENTIC_ORCHESTRATOR_SIGNING_KEY_PATH": "agentic-shared",
+			"AGENTIC_ORCHESTRATOR_SIGNING_KEY_PATH": hopAgenticShared,
 		}},
 	}
 }
@@ -913,7 +949,7 @@ func agenticKeyEnvCases(appTemplate string) []agenticKeyEnvCase {
 func assertKeyPathEnvResolves(t *testing.T, chart agentChart, tc agenticKeyEnvCase) {
 	t.Helper()
 
-	podSpec := agenticPodSpec(t, chart, tc.template, "agent-runtimes-enabled.yaml", nil, tc.familyLabel)
+	podSpec := agenticPodSpec(t, chart, tc.template, agentRuntimesEnabledFixture, nil, tc.familyLabel)
 	container := podSpec.Containers[0]
 
 	mount, ok := agentVolumeMountsByName(container.VolumeMounts)[agenticKeyVolumeName]
@@ -970,22 +1006,22 @@ func keyEnvByKind(t *testing.T, env []corev1.EnvVar, mountPath string) (paths, i
 func TestAgenticKeysNeverCrossHops(t *testing.T) {
 	// hopEndpoints lists, for each derived label, the only consumers allowed to hold it.
 	hopEndpoints := map[string][]string{
-		"orchestrator-to-hunter":      {"orchestrator", "hunter"},
-		"orchestrator-to-remediation": {"orchestrator", "remediation"},
-		"remediation-to-sqs":          {"remediation"},
-		"agentic-shared":              {"orchestrator", "sqs", "vortex"},
+		hopOrchestratorToHunter:      {"orchestrator", "hunter"},
+		hopOrchestratorToRemediation: {"orchestrator", "remediation"},
+		hopRemediationToSQS:          {"remediation"},
+		hopAgenticShared:             {"orchestrator", "sqs", "vortex"},
 		// The reverse hops, added for artifact-locator renewal (EA-968).
-		"hunter-to-orchestrator":      {"orchestrator", "hunter"},
-		"remediation-to-orchestrator": {"orchestrator", "remediation"},
+		hopHunterToOrchestrator:      {"orchestrator", "hunter"},
+		hopRemediationToOrchestrator: {"orchestrator", "remediation"},
 		// The one label with a single endpoint: the orchestrator both mints and verifies the
 		// per-job capability token, so nothing else ever needs the key - and a runtime holding it
 		// could mint its own capability for any job and defeat the whole mechanism. This entry is
 		// the assertion that matters most in this table.
-		"orchestrator-job-capability": {"orchestrator"},
+		hopOrchestratorJobCapability: {"orchestrator"},
 	}
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			for _, fixture := range []string{"agent-runtimes-enabled.yaml", "gvisor-hunter-only.yaml", "gvisor-remediation-only.yaml", "vortex-enabled.yaml"} {
+			for _, fixture := range []string{agentRuntimesEnabledFixture, gvisorHunterOnlyFixture, "gvisor-remediation-only.yaml", vortexEnabledKeysFixture} {
 				t.Run(fixture, func(t *testing.T) {
 					job := keyDerivationJob(t, chart, fixture, nil)
 					for secretName, labels := range writtenSecrets(t, job) {
@@ -1009,8 +1045,8 @@ func TestAgenticKeysNeverCrossHops(t *testing.T) {
 func TestAgentKeyDerivationIsDeterministic(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			first := deriveScript(t, keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil))
-			second := deriveScript(t, keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", nil))
+			first := deriveScript(t, keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil))
+			second := deriveScript(t, keyDerivationJob(t, chart, agentRuntimesEnabledFixture, nil))
 			assert.Equal(t, first, second)
 		})
 	}
@@ -1022,7 +1058,7 @@ func TestAgentKeyDerivationIsDeterministic(t *testing.T) {
 func TestAgentKeyDerivationHonoursPodOverrides(t *testing.T) {
 	for _, chart := range agenticKeyCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			job := keyDerivationJob(t, chart, "agent-runtimes-enabled.yaml", map[string]string{
+			job := keyDerivationJob(t, chart, agentRuntimesEnabledFixture, map[string]string{
 				"agentKeyDerivation.securityContext.runAsUser":                       "1234",
 				"agentKeyDerivation.containerSecurityContext.readOnlyRootFilesystem": "true",
 				"agentKeyDerivation.resources.limits.memory":                         "256Mi",
