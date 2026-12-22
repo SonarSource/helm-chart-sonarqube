@@ -15,6 +15,14 @@ import (
 const (
 	coreNetworkPolicyNamespace = "sq-test"
 	coreNetworkPolicyPort      = 9999
+
+	networkPolicyIngressControllerKey = "networkPolicy.ingressController"
+	ingressEnabledKey                 = "ingress.enabled"
+	httprouteEnabledKey               = "httproute.enabled"
+	httprouteGatewayKey               = "httproute.gateway"
+	httprouteGatewayValue             = "my-gateway"
+	httprouteGatewayNamespaceKey      = "httproute.gatewayNamespace"
+	metadataNameLabelKey              = "kubernetes.io/metadata.name"
 )
 
 // coreNetworkPolicyCharts pairs each chart with the name hint of its SonarQube application policy:
@@ -188,7 +196,7 @@ func TestCoreNetworkPolicyAdmitsEgressProxy(t *testing.T) {
 // namespace selector. Without one, users must write a policy of their own to open the UI.
 func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 	overrideJSON := map[string]string{
-		"networkPolicy.ingressController": `{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}},` +
+		networkPolicyIngressControllerKey: `{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}},` +
 			`"podSelector":{"matchLabels":{"app.kubernetes.io/name":"traefik"}}}`,
 	}
 
@@ -196,21 +204,21 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 		t.Run(c.chart.name+": ingress.enabled alone admits no entry point", func(t *testing.T) {
 			// The controller's namespace is unknown; admitting every namespace would let in-cluster
 			// callers skip the Ingress. NOTES.txt tells the user to set ingressController.
-			policy := renderCoreNetworkPolicy(t, i, map[string]string{"ingress.enabled": "true"}, nil)
+			policy := renderCoreNetworkPolicy(t, i, map[string]string{ingressEnabledKey: "true"}, nil)
 			assert.Empty(t, entryPointRules(policy))
 		})
 
 		t.Run(c.chart.name+": httproute.enabled admits the gateway namespace", func(t *testing.T) {
 			policy := renderCoreNetworkPolicy(t, i, map[string]string{
-				"httproute.enabled":          "true",
-				"httproute.gateway":          "my-gateway",
-				"httproute.gatewayNamespace": "gw-ns",
+				httprouteEnabledKey:          "true",
+				httprouteGatewayKey:          httprouteGatewayValue,
+				httprouteGatewayNamespaceKey: "gw-ns",
 			}, nil)
 
 			rules := entryPointRules(policy)
 			require.Len(t, rules, 1)
 			peer := rules[0].From[0]
-			assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "gw-ns"}, peer.NamespaceSelector.MatchLabels)
+			assert.Equal(t, map[string]string{metadataNameLabelKey: "gw-ns"}, peer.NamespaceSelector.MatchLabels)
 			assert.Nil(t, peer.PodSelector)
 		})
 
@@ -220,8 +228,8 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 				"hunter off": {},
 				"hunter on":  hunterAgentValues(),
 			} {
-				values["httproute.enabled"] = "true"
-				values["httproute.gateway"] = "my-gateway"
+				values[httprouteEnabledKey] = "true"
+				values[httprouteGatewayKey] = httprouteGatewayValue
 				policy := renderCoreNetworkPolicy(t, i, values, nil)
 				assert.Empty(t, entryPointRules(policy), name)
 			}
@@ -229,33 +237,33 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 
 		t.Run(c.chart.name+": httproute gatewayNamespace equal to the release namespace admits no entry point", func(t *testing.T) {
 			policy := renderCoreNetworkPolicy(t, i, map[string]string{
-				"httproute.enabled":          "true",
-				"httproute.gateway":          "my-gateway",
-				"httproute.gatewayNamespace": coreNetworkPolicyNamespace,
+				httprouteEnabledKey:          "true",
+				httprouteGatewayKey:          httprouteGatewayValue,
+				httprouteGatewayNamespaceKey: coreNetworkPolicyNamespace,
 			}, nil)
 			assert.Empty(t, entryPointRules(policy))
 		})
 
 		t.Run(c.chart.name+": ingress and httproute together admit only the gateway namespace", func(t *testing.T) {
 			policy := renderCoreNetworkPolicy(t, i, map[string]string{
-				"ingress.enabled":            "true",
-				"httproute.enabled":          "true",
-				"httproute.gateway":          "my-gateway",
-				"httproute.gatewayNamespace": "gw-ns",
+				ingressEnabledKey:            "true",
+				httprouteEnabledKey:          "true",
+				httprouteGatewayKey:          httprouteGatewayValue,
+				httprouteGatewayNamespaceKey: "gw-ns",
 			}, nil)
 
 			rules := entryPointRules(policy)
 			require.Len(t, rules, 1)
-			assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "gw-ns"},
+			assert.Equal(t, map[string]string{metadataNameLabelKey: "gw-ns"},
 				rules[0].From[0].NamespaceSelector.MatchLabels)
 		})
 
 		t.Run(c.chart.name+": httproute in the release namespace renders with an ingressController podSelector", func(t *testing.T) {
 			policy := renderCoreNetworkPolicy(t, i, map[string]string{
-				"httproute.enabled": "true",
-				"httproute.gateway": "my-gateway",
+				httprouteEnabledKey: "true",
+				httprouteGatewayKey: httprouteGatewayValue,
 			}, map[string]string{
-				"networkPolicy.ingressController": `{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"sq-test"}},` +
+				networkPolicyIngressControllerKey: `{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"sq-test"}},` +
 					`"podSelector":{"matchLabels":{"gateway.networking.k8s.io/gateway-name":"my-gateway"}}}`,
 			})
 
@@ -266,7 +274,7 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 
 		t.Run(c.chart.name+": ingressController with only a podSelector fails", func(t *testing.T) {
 			err := renderCoreNetworkPolicyE(t, i, nil, map[string]string{
-				"networkPolicy.ingressController": `{"podSelector":{"matchLabels":{"app":"gw"}}}`,
+				networkPolicyIngressControllerKey: `{"podSelector":{"matchLabels":{"app":"gw"}}}`,
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "namespaceSelector is required")
@@ -274,7 +282,7 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 
 		t.Run(c.chart.name+": ingressController with an unknown key is rejected by the schema", func(t *testing.T) {
 			err := renderCoreNetworkPolicyE(t, i, nil, map[string]string{
-				"networkPolicy.ingressController": `{"namespaceSelectr":{}}`,
+				networkPolicyIngressControllerKey: `{"namespaceSelectr":{}}`,
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "namespaceSelectr")
@@ -286,30 +294,30 @@ func TestCoreNetworkPolicyAdmitsEntryPoint(t *testing.T) {
 			rules := entryPointRules(policy)
 			require.Len(t, rules, 1)
 			peer := rules[0].From[0]
-			assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "traefik"}, peer.NamespaceSelector.MatchLabels)
+			assert.Equal(t, map[string]string{metadataNameLabelKey: "traefik"}, peer.NamespaceSelector.MatchLabels)
 			require.NotNil(t, peer.PodSelector, "namespace and pod selectors belong in the same peer so they AND")
 			assert.Equal(t, map[string]string{"app.kubernetes.io/name": "traefik"}, peer.PodSelector.MatchLabels)
 		})
 
 		t.Run(c.chart.name+": ingressController with ingress.enabled admits only the selected controller", func(t *testing.T) {
-			policy := renderCoreNetworkPolicy(t, i, map[string]string{"ingress.enabled": "true"}, overrideJSON)
+			policy := renderCoreNetworkPolicy(t, i, map[string]string{ingressEnabledKey: "true"}, overrideJSON)
 
 			rules := entryPointRules(policy)
 			require.Len(t, rules, 1)
-			assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "traefik"},
+			assert.Equal(t, map[string]string{metadataNameLabelKey: "traefik"},
 				rules[0].From[0].NamespaceSelector.MatchLabels)
 		})
 
 		t.Run(c.chart.name+": ingressController replaces the httproute default rather than adding to it", func(t *testing.T) {
 			policy := renderCoreNetworkPolicy(t, i, map[string]string{
-				"httproute.enabled":          "true",
-				"httproute.gateway":          "my-gateway",
-				"httproute.gatewayNamespace": "gw-ns",
+				httprouteEnabledKey:          "true",
+				httprouteGatewayKey:          httprouteGatewayValue,
+				httprouteGatewayNamespaceKey: "gw-ns",
 			}, overrideJSON)
 
 			rules := entryPointRules(policy)
 			require.Len(t, rules, 1)
-			assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "traefik"},
+			assert.Equal(t, map[string]string{metadataNameLabelKey: "traefik"},
 				rules[0].From[0].NamespaceSelector.MatchLabels)
 		})
 

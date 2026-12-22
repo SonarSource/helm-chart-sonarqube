@@ -10,6 +10,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 )
 
+const sonarqubeStsTemplate = "templates/sonarqube-sts.yaml"
+
 func renderGrace(t *testing.T, chart, tpl string, set map[string]string, out interface{}) error {
 	t.Helper()
 	opts := &helm.Options{Logger: logger.Discard, SetValues: set}
@@ -23,12 +25,12 @@ func renderGrace(t *testing.T, chart, tpl string, set map[string]string, out int
 func TestStandaloneTerminationGracePeriod(t *testing.T) {
 	var sts appsv1.StatefulSet
 	set := map[string]string{"monitoringPasscode": "x", "edition": "developer"}
-	require.NoError(t, renderGrace(t, chartPath, "templates/sonarqube-sts.yaml", set, &sts))
+	require.NoError(t, renderGrace(t, chartPath, sonarqubeStsTemplate, set, &sts))
 	assert.Nil(t, sts.Spec.Template.Spec.TerminationGracePeriodSeconds)
 
 	sts = appsv1.StatefulSet{}
 	set["terminationGracePeriodSeconds"] = "120"
-	require.NoError(t, renderGrace(t, chartPath, "templates/sonarqube-sts.yaml", set, &sts))
+	require.NoError(t, renderGrace(t, chartPath, sonarqubeStsTemplate, set, &sts))
 	require.NotNil(t, sts.Spec.Template.Spec.TerminationGracePeriodSeconds)
 	assert.Equal(t, int64(120), *sts.Spec.Template.Spec.TerminationGracePeriodSeconds)
 
@@ -41,12 +43,12 @@ func TestStandaloneTerminationGracePeriod(t *testing.T) {
 	delete(set, "deploymentType")
 	set["terminationGracePeriodSeconds"] = "0"
 	sts = appsv1.StatefulSet{}
-	require.NoError(t, renderGrace(t, chartPath, "templates/sonarqube-sts.yaml", set, &sts))
+	require.NoError(t, renderGrace(t, chartPath, sonarqubeStsTemplate, set, &sts))
 	require.NotNil(t, sts.Spec.Template.Spec.TerminationGracePeriodSeconds)
 	assert.Equal(t, int64(0), *sts.Spec.Template.Spec.TerminationGracePeriodSeconds)
 
 	set["terminationGracePeriodSeconds"] = "-1"
-	assert.Error(t, renderGrace(t, chartPath, "templates/sonarqube-sts.yaml", set, &sts))
+	assert.Error(t, renderGrace(t, chartPath, sonarqubeStsTemplate, set, &sts))
 }
 
 func TestDCETerminationGracePeriod(t *testing.T) {

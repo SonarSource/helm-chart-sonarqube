@@ -16,6 +16,8 @@ const versionLabel = "app.kubernetes.io/version"
 
 const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
+const enterpriseTag = "2026.1.0-enterprise"
+
 // versionLabelCases maps an image tag to the app.kubernetes.io/version label it must produce.
 // Kubernetes label values are at most 63 chars of [A-Za-z0-9-_.], starting and ending alphanumeric.
 var versionLabelCases = []struct {
@@ -23,8 +25,8 @@ var versionLabelCases = []struct {
 	tag      string
 	expected string
 }{
-	{"plain tag", "2026.1.0-enterprise", "2026.1.0-enterprise"},
-	{"tag with digest", "2026.1.0-enterprise@" + testDigest, "2026.1.0-enterprise"},
+	{"plain tag", enterpriseTag, enterpriseTag},
+	{"tag with digest", enterpriseTag + "@" + testDigest, enterpriseTag},
 	{"truncation ending on dash", strings.Repeat("a", 62) + "-b", strings.Repeat("a", 62)},
 	{"truncation ending on dot", strings.Repeat("a", 62) + ".b", strings.Repeat("a", 62)},
 	{"truncation ending on underscores", strings.Repeat("a", 60) + "___b", strings.Repeat("a", 60)},
