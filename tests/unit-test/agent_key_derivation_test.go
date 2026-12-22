@@ -57,6 +57,7 @@ const (
 
 	agentKeyDerivationImageTagKey          = "agentKeyDerivation.image.tag"
 	agentKeyDerivationServiceAccountCreate = "agentKeyDerivation.serviceAccount.create"
+	serviceAccountNameKey                  = "serviceAccount.name"
 	sonarqubeReleaseServiceAccountName     = "sonarqube-release"
 
 	sonarAgenticSigningSecretFileProperty      = "sonar.agentic.signing.secretFile"
@@ -580,7 +581,7 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 			t.Run("create=false reuses the named release ServiceAccount", func(t *testing.T) {
 				setValues := map[string]string{
 					agentKeyDerivationServiceAccountCreate: "false",
-					"serviceAccount.name":                  sonarqubeReleaseServiceAccountName,
+					serviceAccountNameKey:                  sonarqubeReleaseServiceAccountName,
 				}
 				output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, setValues)
 				require.NoError(t, err)
@@ -599,7 +600,7 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 					agentKeyDerivationServiceAccountCreate:   "false",
 					"agentKeyDerivation.serviceAccount.name": "operator-bound-sa",
 					// Deliberately different, to pin down which of the two wins.
-					"serviceAccount.name": sonarqubeReleaseServiceAccountName,
+					serviceAccountNameKey: sonarqubeReleaseServiceAccountName,
 				}
 				output, err := renderKeyDerivation(t, chart, agentRuntimesEnabledFixture, setValues)
 				require.NoError(t, err)
@@ -630,7 +631,7 @@ func TestAgentKeyDerivationServiceAccount(t *testing.T) {
 					"dedicated": nil,
 					"reused": {
 						agentKeyDerivationServiceAccountCreate: "false",
-						"serviceAccount.name":                  sonarqubeReleaseServiceAccountName,
+						serviceAccountNameKey:                  sonarqubeReleaseServiceAccountName,
 					},
 				} {
 					t.Run(name, func(t *testing.T) {
