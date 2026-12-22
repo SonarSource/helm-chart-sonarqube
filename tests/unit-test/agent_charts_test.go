@@ -29,6 +29,7 @@ const (
 	sidecarIstioInjectAnnotation          = "sidecar.istio.io/inject"
 	istioEnabledKey                       = "istio.enabled"
 	gvisorIstioSidecarOffFixture          = "gvisor-istio-sidecar-off.yaml"
+	agenticStorageName                    = "agentic-storage"
 )
 
 // agentVolumeMountsByName / agentVolumesByName index a pod's mounts and volumes by name, so a test
@@ -81,6 +82,13 @@ func (c agentChart) fullnamePrefix() string {
 	return c.release + "-" + c.name
 }
 
+// httpURL prefixes host with the scheme every in-cluster agentic address in this test suite uses -
+// kept as the single place the literal appears so it's never retyped (and never silently becomes
+// https) across the various *URL helpers in this file.
+func httpURL(host string) string {
+	return "http://" + host
+}
+
 // agentProxyURL is the expected value of a runtime's HTTP_PROXY whenever the hand-authored mesh
 // sidecar is off. Runtimes address the Agent Egress Proxy by the ClusterIP kubelet publishes as a
 // service-link variable (<SERVICE>_SERVICE_HOST), never by its DNS name: resolving that one name
@@ -89,7 +97,7 @@ func (c agentChart) fullnamePrefix() string {
 // the container's environment, so the pod sees a literal IP.
 func (c agentChart) agentProxyURL() string {
 	serviceEnvName := strings.ToUpper(strings.ReplaceAll(c.fullnamePrefix()+"-agent-egress-proxy", "-", "_"))
-	return "http://$(" + serviceEnvName + "_SERVICE_HOST):3128"
+	return httpURL("$(" + serviceEnvName + "_SERVICE_HOST):3128")
 }
 
 // orchestratorURL is the expected value of the sonar.*.orchestrator.url properties once the
@@ -103,7 +111,16 @@ func (c agentChart) orchestratorURL() string {
 	if c.hasEgressProxy {
 		host += ".default.svc.cluster.local"
 	}
-	return "http://" + host + ":8080"
+	return httpURL(host + ":8080")
+}
+
+// remediationSonarQubeURL is the fully qualified in-cluster URL the remediation runtime calls
+// SonarQube Server at directly for rule-info/analysis-creation, bypassing the orchestrator -
+// honouring webContext the same way AGENTIC_SONARQUBE_URL does. Fully qualified, not the bare
+// short name, for the same reason as orchestratorURL: Squid's own DNS resolver ignores
+// /etc/resolv.conf's search list.
+func (c agentChart) remediationSonarQubeURL(webContext string) string {
+	return httpURL(c.fullnamePrefix() + ".default.svc.cluster.local:9000" + webContext)
 }
 
 var agentCharts = []agentChart{

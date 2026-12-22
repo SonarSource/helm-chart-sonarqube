@@ -12,6 +12,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// agentRuntimeTemplate is templates/agent-runtime.yaml's path, and agentFamilyLabel the label both
+// it and agent-runtime-service.yaml stamp with "hunter"/"remediation" - repeated across the render
+// helpers and assertions below.
+const (
+	agentRuntimeTemplate = "templates/agent-runtime.yaml"
+	agentFamilyLabel     = "sonarqube.agent/family"
+)
+
 // Both hunter and remediation are enabled in the fixture, so the render emits one Deployment per
 // family; pick out the one for family.
 func renderAgentRuntime(t *testing.T, chart agentChart, family string, setValues map[string]string) appsv1.Deployment {
@@ -21,7 +29,7 @@ func renderAgentRuntime(t *testing.T, chart agentChart, family string, setValues
 		ValuesFiles: []string{chart.valuesDir + "/agent-runtimes-enabled.yaml"},
 		SetValues:   setValues,
 	}
-	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
 	require.NoError(t, err)
 
 	for _, doc := range strings.Split(output, "\n---") {
@@ -30,7 +38,7 @@ func renderAgentRuntime(t *testing.T, chart agentChart, family string, setValues
 		}
 		var deployment appsv1.Deployment
 		helm.UnmarshalK8SYaml(t, doc, &deployment)
-		if deployment.Labels["sonarqube.agent/family"] == family {
+		if deployment.Labels[agentFamilyLabel] == family {
 			return deployment
 		}
 	}
@@ -57,7 +65,7 @@ func renderAgentRuntimeService(t *testing.T, chart agentChart, family string, se
 		}
 		var service corev1.Service
 		helm.UnmarshalK8SYaml(t, doc, &service)
-		if service.Labels["sonarqube.agent/family"] == family {
+		if service.Labels[agentFamilyLabel] == family {
 			return service
 		}
 	}
@@ -71,7 +79,7 @@ func TestAgentRuntimeDisabledByDefault(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, tpl := range []string{
-				"templates/agent-runtime.yaml",
+				agentRuntimeTemplate,
 				"templates/agent-runtime-service.yaml",
 			} {
 				opts := &helm.Options{
@@ -117,7 +125,7 @@ func TestAgentRuntimeSchedulingWinsOverGlobal(t *testing.T) {
 						Logger:      logger.Discard,
 						ValuesFiles: []string{chart.valuesDir + "/agent-runtimes-global-scheduling.yaml"},
 					}
-					output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+					output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
 					require.NoError(t, err)
 
 					var podSpec corev1.PodSpec
@@ -127,7 +135,7 @@ func TestAgentRuntimeSchedulingWinsOverGlobal(t *testing.T) {
 						}
 						var deployment appsv1.Deployment
 						helm.UnmarshalK8SYaml(t, doc, &deployment)
-						if deployment.Labels["sonarqube.agent/family"] == family {
+						if deployment.Labels[agentFamilyLabel] == family {
 							podSpec = deployment.Spec.Template.Spec
 						}
 					}
@@ -280,7 +288,7 @@ func TestAgentRuntimeRemediationSonarQubeEndpoints(t *testing.T) {
 
 					// Fully qualified, not the bare short name - same reasoning as the orchestrator's own
 					// URL: Squid's own DNS resolver doesn't honour /etc/resolv.conf's search list.
-					sonarqubeURL := "http://" + chart.fullnamePrefix() + ".default.svc.cluster.local:9000" + wc.webContext
+					sonarqubeURL := chart.remediationSonarQubeURL(wc.webContext)
 					assert.Equal(t, sonarqubeURL+"/api/rules/show", env["REMEDIATION_RULE_INFO_ENDPOINT"])
 					assert.Equal(t, sonarqubeURL+"/api/v2/a3s/private/analyses", env["REMEDIATION_ANALYSIS_ENDPOINT"])
 				})
