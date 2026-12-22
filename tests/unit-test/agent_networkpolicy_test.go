@@ -11,6 +11,25 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 )
 
+const (
+	// anyIPv4CIDR is the "allow anywhere" CIDR used in egressAllow test fixtures.
+	anyIPv4CIDR = "0.0.0.0/0"
+
+	// gvisorEnabledKey and istiodClusterIPKey are the values keys the resolver test cases toggle,
+	// alongside the shared istioEnabledKey (see agent_charts_test.go), to exercise the
+	// Istio/gVisor/istiodClusterIP interactions.
+	gvisorEnabledKey   = "gvisor.enabled"
+	istiodClusterIPKey = "istio.istiodClusterIP"
+
+	// pinnedIstiodClusterIP is a documentation-range (RFC 5737) test double standing in for a real
+	// istiod ClusterIP, used to exercise the hostAliases pinning path (see
+	// TestAgentRuntimeNetworkPolicyResolverOnlyWhenInjected). Only the egress shape is asserted, so
+	// any explicit address works.
+	pinnedIstiodClusterIP = "192.0.2.42"
+
+	gvisorIstioSidecarFixture = "gvisor-istio-sidecar.yaml"
+)
+
 func renderAgentRuntimeNetworkPolicy(t *testing.T, chart agentChart, setValues map[string]string) (string, error) {
 	t.Helper()
 	opts := &helm.Options{
@@ -141,7 +160,7 @@ func TestAgentRuntimeNetworkPolicyEgressAllow(t *testing.T) {
 
 				t.Run(family+": egressAllow entries render as given", func(t *testing.T) {
 					policy := runtimeNetworkPolicy(t, chart, family, map[string]string{
-						valuesKey[family] + ".networkPolicy.egressAllow[0].cidr":              "0.0.0.0/0",
+						valuesKey[family] + ".networkPolicy.egressAllow[0].cidr":              anyIPv4CIDR,
 						valuesKey[family] + ".networkPolicy.egressAllow[0].ports[0].port":     "443",
 						valuesKey[family] + ".networkPolicy.egressAllow[0].ports[0].protocol": "TCP",
 					})
@@ -150,7 +169,7 @@ func TestAgentRuntimeNetworkPolicyEgressAllow(t *testing.T) {
 					last := policy.Spec.Egress[2]
 					require.Len(t, last.To, 1)
 					require.NotNil(t, last.To[0].IPBlock)
-					assert.Equal(t, "0.0.0.0/0", last.To[0].IPBlock.CIDR)
+					assert.Equal(t, anyIPv4CIDR, last.To[0].IPBlock.CIDR)
 					require.Len(t, last.Ports, 1)
 					assert.Equal(t, int32(443), last.Ports[0].Port.IntVal)
 				})
@@ -175,7 +194,7 @@ func TestAgentRuntimeNetworkPolicyEgressProxyMakesEgressAllowInert(t *testing.T)
 					require.Len(t, base.Spec.Egress, 1, "the proxy only")
 
 					withEgressAllow := runtimeNetworkPolicy(t, chart, family, map[string]string{
-						valuesKey[family] + ".networkPolicy.egressAllow[0].cidr": "0.0.0.0/0",
+						valuesKey[family] + ".networkPolicy.egressAllow[0].cidr": anyIPv4CIDR,
 					})
 					assert.Equal(t, base.Spec.Egress, withEgressAllow.Spec.Egress, "egressAllow must be fully inert")
 				})
@@ -277,25 +296,25 @@ var runtimeResolverCases = []runtimeResolverCase{
 		// keep the resolver on purpose, and must not read as "unset".
 		name: "istio, standard injection, istiodClusterIP opted out: resolver stays",
 		setValues: map[string]string{
-			"istio.enabled":         "true",
-			"gvisor.enabled":        "false",
-			"istio.istiodClusterIP": "",
+			istioEnabledKey:    "true",
+			gvisorEnabledKey:   "false",
+			istiodClusterIPKey: "",
 		},
 		wantEgress:  3,
 		wantKubeDNS: true,
 	},
 	{
 		name:        "istio but sandboxed with no mesh sidecar: no Envoy, so still no resolver",
-		setValues:   map[string]string{"istio.enabled": "true", "gvisor.enabled": "true"},
+		setValues:   map[string]string{istioEnabledKey: "true", gvisorEnabledKey: "true"},
 		wantEgress:  1,
 		wantKubeDNS: false,
 	},
 	{
 		name: "istio, standard injection, istiodClusterIP set: hostAliases replaces the resolver",
 		setValues: map[string]string{
-			"istio.enabled":         "true",
-			"gvisor.enabled":        "false",
-			"istio.istiodClusterIP": "10.96.0.42",
+			istioEnabledKey:    "true",
+			gvisorEnabledKey:   "false",
+			istiodClusterIPKey: pinnedIstiodClusterIP,
 		},
 		wantEgress:  2,
 		wantKubeDNS: false,
@@ -303,9 +322,9 @@ var runtimeResolverCases = []runtimeResolverCase{
 	{
 		name: "istiodClusterIP set but no Envoy: nothing to pin, and still no resolver",
 		setValues: map[string]string{
-			"istio.enabled":         "true",
-			"gvisor.enabled":        "true",
-			"istio.istiodClusterIP": "10.96.0.42",
+			istioEnabledKey:    "true",
+			gvisorEnabledKey:   "true",
+			istiodClusterIPKey: pinnedIstiodClusterIP,
 		},
 		wantEgress:  1,
 		wantKubeDNS: false,
@@ -367,23 +386,23 @@ func assertMeshSidecarResolver(t *testing.T, chart agentChart, family string) {
 	// fails closed rather than falling back to kube-dns; see
 	// TestAgentRuntimeIstiodClusterIPAutoFailsWithoutLiveCluster.
 	t.Run(family+": istio with the mesh sidecar, auto with no cluster to read: fails the render", func(t *testing.T) {
-		_, err := renderGvisorIstioSidecar(t, chart, "gvisor-istio-sidecar.yaml",
+		_, err := renderGvisorIstioSidecar(t, chart, gvisorIstioSidecarFixture,
 			[]string{"templates/agent-networkpolicy.yaml"},
-			map[string]string{"istio.istiodClusterIP": "auto"})
+			map[string]string{istiodClusterIPKey: "auto"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "istiodClusterIP")
 	})
 
 	t.Run(family+": istio with the mesh sidecar, istiodClusterIP opted out: resolver stays", func(t *testing.T) {
-		policy := gvisorIstioNetworkPolicy(t, chart, "gvisor-istio-sidecar.yaml", family,
-			map[string]string{"istio.istiodClusterIP": ""})
+		policy := gvisorIstioNetworkPolicy(t, chart, gvisorIstioSidecarFixture, family,
+			map[string]string{istiodClusterIPKey: ""})
 		_, hasKubeDNS, _ := egressPeerShapes(policy.Spec.Egress)
 		assert.True(t, hasKubeDNS, "a sandboxed runtime running Envoy still resolves istiod by name")
 	})
 
 	t.Run(family+": mesh sidecar with istiodClusterIP: no resolver", func(t *testing.T) {
-		policy := gvisorIstioNetworkPolicy(t, chart, "gvisor-istio-sidecar.yaml", family,
-			map[string]string{"istio.istiodClusterIP": "10.96.0.42"})
+		policy := gvisorIstioNetworkPolicy(t, chart, gvisorIstioSidecarFixture, family,
+			map[string]string{istiodClusterIPKey: pinnedIstiodClusterIP})
 		_, hasKubeDNS, _ := egressPeerShapes(policy.Spec.Egress)
 		assert.False(t, hasKubeDNS, "hostAliases makes the mesh sidecar's resolver rule unnecessary")
 	})
