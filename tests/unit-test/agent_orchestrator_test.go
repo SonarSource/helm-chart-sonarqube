@@ -12,19 +12,34 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// Values keys, fixture paths and secret/storage names repeated across the Agent Orchestrator
+// tests in this file, kept in one place so changing one of them doesn't require touching every
+// assertion that uses it.
+const (
+	agentOrchestratorEnabledFixture     = "/agent-orchestrator-enabled.yaml"
+	readOnlyRootFilesystemKey           = "agentOrchestrator.containerSecurityContext.readOnlyRootFilesystem"
+	settingsEncryptionSecretName        = "settings-encryption-secret"
+	appSecretName                       = "app-secret"
+	appSecretListName                   = "app-secret-list"
+	agentOrchestratorImagePullSecretKey = "agentOrchestrator.image.pullSecret"
+	orchSecretName                      = "orch-secret"
+	orchSecretListName                  = "orch-secret-list"
+	agenticStorageBaseDir               = "/agentic-storage"
+)
+
 func renderAgentOrchestrator(t *testing.T, chart agentChart, setValues map[string]string) appsv1.Deployment {
 	t.Helper()
 	opts := &helm.Options{
 		Logger:      logger.Discard,
-		ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-enabled.yaml"},
+		ValuesFiles: []string{chart.valuesDir + agentOrchestratorEnabledFixture},
 		SetValues:   setValues,
 	}
-	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator.yaml"})
+	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorTemplate})
 	require.NoError(t, err)
 
 	var deployment appsv1.Deployment
 	helm.UnmarshalK8SYaml(t, output, &deployment)
-	require.NotEmpty(t, deployment.Name, "no Deployment rendered by templates/agent-orchestrator.yaml")
+	require.NotEmpty(t, deployment.Name, "no Deployment rendered by "+agentOrchestratorTemplate)
 	return deployment
 }
 
@@ -95,7 +110,7 @@ func TestAgentOrchestratorNoReadOnlyRootFilesystemNoTmpVolume(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("readOnlyRootFilesystem: false", func(t *testing.T) {
 				deployment := renderAgentOrchestrator(t, chart, map[string]string{
-					"agentOrchestrator.containerSecurityContext.readOnlyRootFilesystem": "false",
+					readOnlyRootFilesystemKey: "false",
 				})
 				podSpec := deployment.Spec.Template.Spec
 				require.Len(t, podSpec.Containers, 1)
@@ -139,7 +154,7 @@ func TestAgentOrchestratorDisabledByDefault(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, tpl := range []string{
-				"templates/agent-orchestrator.yaml",
+				agentOrchestratorTemplate,
 				"templates/agent-orchestrator-service.yaml",
 			} {
 				opts := &helm.Options{
@@ -160,7 +175,7 @@ func TestAgentOrchestratorService(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-enabled.yaml"},
+				ValuesFiles: []string{chart.valuesDir + agentOrchestratorEnabledFixture},
 			}
 			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator-service.yaml"})
 			require.NoError(t, err)
@@ -187,23 +202,12 @@ func TestAgentOrchestratorSchedulingWinsOverGlobal(t *testing.T) {
 				Logger:      logger.Discard,
 				ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-global-scheduling.yaml"},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorTemplate})
 			require.NoError(t, err)
 			var deployment appsv1.Deployment
 			helm.UnmarshalK8SYaml(t, output, &deployment)
-			podSpec := deployment.Spec.Template.Spec
 
-			assert.Equal(t, map[string]string{"orchestrator": "true"}, podSpec.NodeSelector)
-
-			require.Len(t, podSpec.Tolerations, 1)
-			assert.Equal(t, "orchestrator", podSpec.Tolerations[0].Key)
-
-			require.NotNil(t, podSpec.Affinity)
-			require.NotNil(t, podSpec.Affinity.NodeAffinity)
-			terms := podSpec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
-			require.Len(t, terms, 1)
-			require.Len(t, terms[0].MatchExpressions, 1)
-			assert.Equal(t, "orchestrator", terms[0].MatchExpressions[0].Key)
+			assertSchedulingWinsOverGlobal(t, deployment.Spec.Template.Spec, "orchestrator")
 		})
 	}
 }
@@ -246,7 +250,7 @@ func TestAgentOrchestratorProbesCustomized(t *testing.T) {
 				Logger:      logger.Discard,
 				ValuesFiles: []string{chart.valuesDir + "/agent-probes-custom.yaml"},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorTemplate})
 			require.NoError(t, err)
 
 			var deployment appsv1.Deployment
@@ -298,7 +302,7 @@ func TestAgentOrchestratorEncryptionKeyMount(t *testing.T) {
 
 			t.Run("set mounts the secret and exposes its path", func(t *testing.T) {
 				deployment := renderAgentOrchestrator(t, chart, map[string]string{
-					"sonarSecretKey": "settings-encryption-secret",
+					"sonarSecretKey": settingsEncryptionSecretName,
 				})
 				podSpec := deployment.Spec.Template.Spec
 				container := podSpec.Containers[0]
@@ -314,7 +318,7 @@ func TestAgentOrchestratorEncryptionKeyMount(t *testing.T) {
 				volume := findVolumeByName(podSpec.Volumes, "secret")
 				require.NotNil(t, volume)
 				require.NotNil(t, volume.Secret)
-				assert.Equal(t, "settings-encryption-secret", volume.Secret.SecretName)
+				assert.Equal(t, settingsEncryptionSecretName, volume.Secret.SecretName)
 				require.Len(t, volume.Secret.Items, 1)
 				assert.Equal(t, "sonar-secret.txt", volume.Secret.Items[0].Key)
 				assert.Equal(t, "sonar-secret.txt", volume.Secret.Items[0].Path)
@@ -325,8 +329,8 @@ func TestAgentOrchestratorEncryptionKeyMount(t *testing.T) {
 			// tmp-volume fix).
 			t.Run("set still mounts the secret without readOnlyRootFilesystem", func(t *testing.T) {
 				deployment := renderAgentOrchestrator(t, chart, map[string]string{
-					"sonarSecretKey": "settings-encryption-secret",
-					"agentOrchestrator.containerSecurityContext.readOnlyRootFilesystem": "false",
+					"sonarSecretKey":          settingsEncryptionSecretName,
+					readOnlyRootFilesystemKey: "false",
 				})
 				podSpec := deployment.Spec.Template.Spec
 				container := podSpec.Containers[0]
@@ -348,76 +352,64 @@ func agentOrchestratorPullSecretNames(deployment appsv1.Deployment) []string {
 	return names
 }
 
-// The wait-for-sonarqube init container pulls the SonarQube image, so it needs the application
-// nodes' pull secrets, not just the orchestrator's own (SONAR-31523).
-//
-// This test cannot be table-driven: it exercises applicationNodes.image.pullSecret, a DCE-only
-// field. See TestAgentOrchestratorPullSecretsSonarqube for the sonarqube-chart equivalent.
-func TestAgentOrchestratorPullSecrets(t *testing.T) {
-	dce := agentCharts[0]
+// assertAgentOrchestratorPullSecrets runs the four pull-secret assertions shared by
+// TestAgentOrchestratorPullSecrets and TestAgentOrchestratorPullSecretsSonarqube: the
+// wait-for-sonarqube init container pulls the SonarQube image, so it needs the application's own
+// pull secrets, not just the orchestrator's (SONAR-31523). appKeyPrefix is the values prefix for
+// the application's own image settings - "applicationNodes." in sonarqube-dce, "" (top-level
+// image.*) in sonarqube - and appLabel names the application side in the subtest descriptions
+// (e.g. "application nodes", "application image").
+func assertAgentOrchestratorPullSecrets(t *testing.T, chart agentChart, appKeyPrefix, appLabel string) {
+	t.Helper()
+
+	// appLabel is already plural ("application nodes") or singular ("application image"), so its
+	// possessive form needs a trailing "'" or "'s" respectively.
+	possessive := appLabel + "'s"
+	if strings.HasSuffix(appLabel, "s") {
+		possessive = appLabel + "'"
+	}
 
 	t.Run("none configured renders no imagePullSecrets", func(t *testing.T) {
-		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, nil)))
+		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, nil)))
 	})
 
-	t.Run("application nodes' pull secret and list reach the pod", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
-			"applicationNodes.image.pullSecret":          "app-secret",
-			"applicationNodes.image.pullSecrets[0].name": "app-secret-list",
+	t.Run(possessive+" pull secret and list reach the pod", func(t *testing.T) {
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
+			appKeyPrefix + "image.pullSecret":          appSecretName,
+			appKeyPrefix + "image.pullSecrets[0].name": appSecretListName,
 		}))
-		assert.Equal(t, []string{"app-secret", "app-secret-list"}, names)
+		assert.Equal(t, []string{appSecretName, appSecretListName}, names)
 	})
 
 	t.Run("orchestrator's own pull secret and list still apply", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
-			"agentOrchestrator.image.pullSecret":          "orch-secret",
-			"agentOrchestrator.image.pullSecrets[0].name": "orch-secret-list",
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
+			agentOrchestratorImagePullSecretKey:           orchSecretName,
+			"agentOrchestrator.image.pullSecrets[0].name": orchSecretListName,
 		}))
-		assert.Equal(t, []string{"orch-secret", "orch-secret-list"}, names)
+		assert.Equal(t, []string{orchSecretName, orchSecretListName}, names)
 	})
 
-	t.Run("both combine, application nodes first", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
-			"applicationNodes.image.pullSecret":  "app-secret",
-			"agentOrchestrator.image.pullSecret": "orch-secret",
+	t.Run("both combine, "+appLabel+" first", func(t *testing.T) {
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
+			appKeyPrefix + "image.pullSecret":   appSecretName,
+			agentOrchestratorImagePullSecretKey: orchSecretName,
 		}))
-		assert.Equal(t, []string{"app-secret", "orch-secret"}, names)
+		assert.Equal(t, []string{appSecretName, orchSecretName}, names)
 	})
+}
+
+// This test cannot be table-driven with TestAgentOrchestratorPullSecretsSonarqube: it exercises
+// applicationNodes.image.pullSecret, a DCE-only field, so the two share assertions via
+// assertAgentOrchestratorPullSecrets instead.
+func TestAgentOrchestratorPullSecrets(t *testing.T) {
+	assertAgentOrchestratorPullSecrets(t, agentCharts[0], "applicationNodes.", "application nodes")
 }
 
 // Sibling of TestAgentOrchestratorPullSecrets for the sonarqube chart, which has no
 // applicationNodes indirection: the wait-for-sonarqube init container instead reuses the
 // top-level image.pullSecret(s) via the sonarqube.agent.sonarqubeImage shim.
 func TestAgentOrchestratorPullSecretsSonarqube(t *testing.T) {
-	sonarqube := agentCharts[1]
-
-	t.Run("none configured renders no imagePullSecrets", func(t *testing.T) {
-		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, nil)))
-	})
-
-	t.Run("application image's pull secret and list reach the pod", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			"image.pullSecret":          "app-secret",
-			"image.pullSecrets[0].name": "app-secret-list",
-		}))
-		assert.Equal(t, []string{"app-secret", "app-secret-list"}, names)
-	})
-
-	t.Run("orchestrator's own pull secret and list still apply", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			"agentOrchestrator.image.pullSecret":          "orch-secret",
-			"agentOrchestrator.image.pullSecrets[0].name": "orch-secret-list",
-		}))
-		assert.Equal(t, []string{"orch-secret", "orch-secret-list"}, names)
-	})
-
-	t.Run("both combine, application image first", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			"image.pullSecret":                   "app-secret",
-			"agentOrchestrator.image.pullSecret": "orch-secret",
-		}))
-		assert.Equal(t, []string{"app-secret", "orch-secret"}, names)
-	})
+	assertAgentOrchestratorPullSecrets(t, agentCharts[1], "", "application image")
 }
 
 // The default S3 backend is unaffected by the FILESYSTEM/NFS addition (SONAR-31980): the
@@ -444,7 +436,7 @@ func TestAgentOrchestratorStorageEnv(t *testing.T) {
 				container := renderAgentOrchestrator(t, chart, map[string]string{
 					"agentOrchestrator.storage.bucket":             "",
 					"agentOrchestrator.storage.type":               "FILESYSTEM",
-					"agentOrchestrator.storage.filesystem.baseDir": "/agentic-storage",
+					"agentOrchestrator.storage.filesystem.baseDir": agenticStorageBaseDir,
 				}).Spec.Template.Spec.Containers[0]
 
 				typeEnv := findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_TYPE")
@@ -453,7 +445,7 @@ func TestAgentOrchestratorStorageEnv(t *testing.T) {
 
 				baseDirEnv := findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_FILESYSTEM_BASE_DIR")
 				require.NotNil(t, baseDirEnv)
-				assert.Equal(t, "/agentic-storage", baseDirEnv.Value)
+				assert.Equal(t, agenticStorageBaseDir, baseDirEnv.Value)
 			})
 		})
 	}
@@ -472,7 +464,7 @@ func TestAgentOrchestratorStorageSecret(t *testing.T) {
 
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-enabled.yaml"},
+				ValuesFiles: []string{chart.valuesDir + agentOrchestratorEnabledFixture},
 				SetValues:   setValues,
 			}
 			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator-secret.yaml"})
@@ -523,43 +515,43 @@ func TestAgentOrchestratorExtraVolumes(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("merges alongside the tmp volume", func(t *testing.T) {
 				deployment := renderAgentOrchestrator(t, chart, map[string]string{
-					"agentOrchestrator.extraVolumes[0].name":                            "agentic-storage",
-					"agentOrchestrator.extraVolumes[0].persistentVolumeClaim.claimName": "agentic-storage",
-					"agentOrchestrator.extraVolumeMounts[0].name":                       "agentic-storage",
-					"agentOrchestrator.extraVolumeMounts[0].mountPath":                  "/agentic-storage",
+					"agentOrchestrator.extraVolumes[0].name":                            agenticStorageName,
+					"agentOrchestrator.extraVolumes[0].persistentVolumeClaim.claimName": agenticStorageName,
+					"agentOrchestrator.extraVolumeMounts[0].name":                       agenticStorageName,
+					"agentOrchestrator.extraVolumeMounts[0].mountPath":                  agenticStorageBaseDir,
 				})
 				podSpec := deployment.Spec.Template.Spec
 				container := podSpec.Containers[0]
 
 				require.NotNil(t, findVolumeMountByName(container, "tmp"), "readOnlyRootFilesystem's tmp mount must survive")
-				extraMount := findVolumeMountByName(container, "agentic-storage")
+				extraMount := findVolumeMountByName(container, agenticStorageName)
 				require.NotNil(t, extraMount)
-				assert.Equal(t, "/agentic-storage", extraMount.MountPath)
+				assert.Equal(t, agenticStorageBaseDir, extraMount.MountPath)
 
 				require.NotNil(t, findVolumeByName(podSpec.Volumes, "tmp"))
-				extraVolume := findVolumeByName(podSpec.Volumes, "agentic-storage")
+				extraVolume := findVolumeByName(podSpec.Volumes, agenticStorageName)
 				require.NotNil(t, extraVolume)
 				require.NotNil(t, extraVolume.PersistentVolumeClaim)
-				assert.Equal(t, "agentic-storage", extraVolume.PersistentVolumeClaim.ClaimName)
+				assert.Equal(t, agenticStorageName, extraVolume.PersistentVolumeClaim.ClaimName)
 			})
 
 			// Independent of readOnlyRootFilesystem/sonarSecretKey, same as the encryption key
 			// mount (SONAR-31746 must not regress; see TestAgentOrchestratorEncryptionKeyMount).
 			t.Run("renders without readOnlyRootFilesystem or sonarSecretKey", func(t *testing.T) {
 				deployment := renderAgentOrchestrator(t, chart, map[string]string{
-					"agentOrchestrator.containerSecurityContext.readOnlyRootFilesystem": "false",
-					"agentOrchestrator.extraVolumes[0].name":                            "agentic-storage",
-					"agentOrchestrator.extraVolumes[0].persistentVolumeClaim.claimName": "agentic-storage",
-					"agentOrchestrator.extraVolumeMounts[0].name":                       "agentic-storage",
-					"agentOrchestrator.extraVolumeMounts[0].mountPath":                  "/agentic-storage",
+					readOnlyRootFilesystemKey:                                           "false",
+					"agentOrchestrator.extraVolumes[0].name":                            agenticStorageName,
+					"agentOrchestrator.extraVolumes[0].persistentVolumeClaim.claimName": agenticStorageName,
+					"agentOrchestrator.extraVolumeMounts[0].name":                       agenticStorageName,
+					"agentOrchestrator.extraVolumeMounts[0].mountPath":                  agenticStorageBaseDir,
 				})
 				podSpec := deployment.Spec.Template.Spec
 				container := podSpec.Containers[0]
 
 				require.Nil(t, findVolumeMountByName(container, "tmp"))
-				extraMount := findVolumeMountByName(container, "agentic-storage")
+				extraMount := findVolumeMountByName(container, agenticStorageName)
 				require.NotNil(t, extraMount)
-				assert.Equal(t, "/agentic-storage", extraMount.MountPath)
+				assert.Equal(t, agenticStorageBaseDir, extraMount.MountPath)
 			})
 		})
 	}
