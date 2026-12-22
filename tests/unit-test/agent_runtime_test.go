@@ -24,9 +24,17 @@ const (
 // family; pick out the one for family.
 func renderAgentRuntime(t *testing.T, chart agentChart, family string, setValues map[string]string) appsv1.Deployment {
 	t.Helper()
+	return renderAgentRuntimeWithValuesFile(t, chart, family, "agent-runtimes-enabled.yaml", setValues)
+}
+
+// renderAgentRuntimeWithValuesFile is renderAgentRuntime generalised over the values file under
+// chart.valuesDir, so tests that need a different fixture (e.g. global-scheduling overrides) don't
+// have to re-implement the render-and-pick-the-family-Deployment loop themselves.
+func renderAgentRuntimeWithValuesFile(t *testing.T, chart agentChart, family, valuesFile string, setValues map[string]string) appsv1.Deployment {
+	t.Helper()
 	opts := &helm.Options{
 		Logger:      logger.Discard,
-		ValuesFiles: []string{chart.valuesDir + "/agent-runtimes-enabled.yaml"},
+		ValuesFiles: []string{chart.valuesDir + "/" + valuesFile},
 		SetValues:   setValues,
 	}
 	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
@@ -121,36 +129,8 @@ func TestAgentRuntimeSchedulingWinsOverGlobal(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
-					opts := &helm.Options{
-						Logger:      logger.Discard,
-						ValuesFiles: []string{chart.valuesDir + "/agent-runtimes-global-scheduling.yaml"},
-					}
-					output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
-					require.NoError(t, err)
-
-					var podSpec corev1.PodSpec
-					for _, doc := range strings.Split(output, "\n---") {
-						if strings.TrimSpace(doc) == "" || !strings.Contains(doc, "kind: Deployment") {
-							continue
-						}
-						var deployment appsv1.Deployment
-						helm.UnmarshalK8SYaml(t, doc, &deployment)
-						if deployment.Labels[agentFamilyLabel] == family {
-							podSpec = deployment.Spec.Template.Spec
-						}
-					}
-
-					assert.Equal(t, map[string]string{family: "true"}, podSpec.NodeSelector)
-
-					require.Len(t, podSpec.Tolerations, 1)
-					assert.Equal(t, family, podSpec.Tolerations[0].Key)
-
-					require.NotNil(t, podSpec.Affinity)
-					require.NotNil(t, podSpec.Affinity.NodeAffinity)
-					terms := podSpec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
-					require.Len(t, terms, 1)
-					require.Len(t, terms[0].MatchExpressions, 1)
-					assert.Equal(t, family, terms[0].MatchExpressions[0].Key)
+					podSpec := renderAgentRuntimeWithValuesFile(t, chart, family, "agent-runtimes-global-scheduling.yaml", nil).Spec.Template.Spec
+					assertSchedulingWinsOverGlobal(t, podSpec, family)
 				})
 			}
 		})

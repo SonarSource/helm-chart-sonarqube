@@ -95,27 +95,25 @@ func TestRuntimeStorageFilesystemBaseDirRequiresMatchingMount(t *testing.T) {
 					})
 
 					// A trailing slash on either side must not defeat an otherwise-matching mount.
-					t.Run("a trailing slash on baseDir still matches a mount without one", func(t *testing.T) {
-						values := runtimeStorageBase(family)
-						values[family+agentStorageFilesystemBaseDirKey] = baseDir + "/"
-						values[family+agentExtraVolumeMountsNameKey] = agenticStorageName
-						values[family+agentExtraVolumeMountsMountPathKey] = baseDir
-						values[family+agentExtraVolumeMountsSubPathKey] = family
-						_, err := renderWithValidation(t, chart, values)
-						require.NoError(t, err)
-					})
-
 					// Multiple trailing slashes must normalize the same as one, and the failure
 					// message must echo the operator's original value, not the normalized one.
-					t.Run("multiple trailing slashes on baseDir still match a mount without one", func(t *testing.T) {
-						values := runtimeStorageBase(family)
-						values[family+agentStorageFilesystemBaseDirKey] = baseDir + "//"
-						values[family+agentExtraVolumeMountsNameKey] = agenticStorageName
-						values[family+agentExtraVolumeMountsMountPathKey] = baseDir
-						values[family+agentExtraVolumeMountsSubPathKey] = family
-						_, err := renderWithValidation(t, chart, values)
-						require.NoError(t, err)
-					})
+					for _, tc := range []struct {
+						name   string
+						suffix string
+					}{
+						{"a trailing slash on baseDir still matches a mount without one", "/"},
+						{"multiple trailing slashes on baseDir still match a mount without one", "//"},
+					} {
+						t.Run(tc.name, func(t *testing.T) {
+							values := runtimeStorageBase(family)
+							values[family+agentStorageFilesystemBaseDirKey] = baseDir + tc.suffix
+							values[family+agentExtraVolumeMountsNameKey] = agenticStorageName
+							values[family+agentExtraVolumeMountsMountPathKey] = baseDir
+							values[family+agentExtraVolumeMountsSubPathKey] = family
+							_, err := renderWithValidation(t, chart, values)
+							require.NoError(t, err)
+						})
+					}
 
 					// A mount entry with no mountPath key (e.g. a typo) must fall through to the
 					// validation message, not crash on a nil value.

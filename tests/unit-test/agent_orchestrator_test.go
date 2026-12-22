@@ -206,19 +206,8 @@ func TestAgentOrchestratorSchedulingWinsOverGlobal(t *testing.T) {
 			require.NoError(t, err)
 			var deployment appsv1.Deployment
 			helm.UnmarshalK8SYaml(t, output, &deployment)
-			podSpec := deployment.Spec.Template.Spec
 
-			assert.Equal(t, map[string]string{"orchestrator": "true"}, podSpec.NodeSelector)
-
-			require.Len(t, podSpec.Tolerations, 1)
-			assert.Equal(t, "orchestrator", podSpec.Tolerations[0].Key)
-
-			require.NotNil(t, podSpec.Affinity)
-			require.NotNil(t, podSpec.Affinity.NodeAffinity)
-			terms := podSpec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
-			require.Len(t, terms, 1)
-			require.Len(t, terms[0].MatchExpressions, 1)
-			assert.Equal(t, "orchestrator", terms[0].MatchExpressions[0].Key)
+			assertSchedulingWinsOverGlobal(t, deployment.Spec.Template.Spec, "orchestrator")
 		})
 	}
 }
@@ -363,76 +352,64 @@ func agentOrchestratorPullSecretNames(deployment appsv1.Deployment) []string {
 	return names
 }
 
-// The wait-for-sonarqube init container pulls the SonarQube image, so it needs the application
-// nodes' pull secrets, not just the orchestrator's own (SONAR-31523).
-//
-// This test cannot be table-driven: it exercises applicationNodes.image.pullSecret, a DCE-only
-// field. See TestAgentOrchestratorPullSecretsSonarqube for the sonarqube-chart equivalent.
-func TestAgentOrchestratorPullSecrets(t *testing.T) {
-	dce := agentCharts[0]
+// assertAgentOrchestratorPullSecrets runs the four pull-secret assertions shared by
+// TestAgentOrchestratorPullSecrets and TestAgentOrchestratorPullSecretsSonarqube: the
+// wait-for-sonarqube init container pulls the SonarQube image, so it needs the application's own
+// pull secrets, not just the orchestrator's (SONAR-31523). appKeyPrefix is the values prefix for
+// the application's own image settings - "applicationNodes." in sonarqube-dce, "" (top-level
+// image.*) in sonarqube - and appLabel names the application side in the subtest descriptions
+// (e.g. "application nodes", "application image").
+func assertAgentOrchestratorPullSecrets(t *testing.T, chart agentChart, appKeyPrefix, appLabel string) {
+	t.Helper()
+
+	// appLabel is already plural ("application nodes") or singular ("application image"), so its
+	// possessive form needs a trailing "'" or "'s" respectively.
+	possessive := appLabel + "'s"
+	if strings.HasSuffix(appLabel, "s") {
+		possessive = appLabel + "'"
+	}
 
 	t.Run("none configured renders no imagePullSecrets", func(t *testing.T) {
-		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, nil)))
+		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, nil)))
 	})
 
-	t.Run("application nodes' pull secret and list reach the pod", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
-			"applicationNodes.image.pullSecret":          appSecretName,
-			"applicationNodes.image.pullSecrets[0].name": appSecretListName,
+	t.Run(possessive+" pull secret and list reach the pod", func(t *testing.T) {
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
+			appKeyPrefix + "image.pullSecret":          appSecretName,
+			appKeyPrefix + "image.pullSecrets[0].name": appSecretListName,
 		}))
 		assert.Equal(t, []string{appSecretName, appSecretListName}, names)
 	})
 
 	t.Run("orchestrator's own pull secret and list still apply", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
 			agentOrchestratorImagePullSecretKey:           orchSecretName,
 			"agentOrchestrator.image.pullSecrets[0].name": orchSecretListName,
 		}))
 		assert.Equal(t, []string{orchSecretName, orchSecretListName}, names)
 	})
 
-	t.Run("both combine, application nodes first", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, dce, map[string]string{
-			"applicationNodes.image.pullSecret": appSecretName,
+	t.Run("both combine, "+appLabel+" first", func(t *testing.T) {
+		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, chart, map[string]string{
+			appKeyPrefix + "image.pullSecret":   appSecretName,
 			agentOrchestratorImagePullSecretKey: orchSecretName,
 		}))
 		assert.Equal(t, []string{appSecretName, orchSecretName}, names)
 	})
 }
 
+// This test cannot be table-driven with TestAgentOrchestratorPullSecretsSonarqube: it exercises
+// applicationNodes.image.pullSecret, a DCE-only field, so the two share assertions via
+// assertAgentOrchestratorPullSecrets instead.
+func TestAgentOrchestratorPullSecrets(t *testing.T) {
+	assertAgentOrchestratorPullSecrets(t, agentCharts[0], "applicationNodes.", "application nodes")
+}
+
 // Sibling of TestAgentOrchestratorPullSecrets for the sonarqube chart, which has no
 // applicationNodes indirection: the wait-for-sonarqube init container instead reuses the
 // top-level image.pullSecret(s) via the sonarqube.agent.sonarqubeImage shim.
 func TestAgentOrchestratorPullSecretsSonarqube(t *testing.T) {
-	sonarqube := agentCharts[1]
-
-	t.Run("none configured renders no imagePullSecrets", func(t *testing.T) {
-		assert.Empty(t, agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, nil)))
-	})
-
-	t.Run("application image's pull secret and list reach the pod", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			"image.pullSecret":          appSecretName,
-			"image.pullSecrets[0].name": appSecretListName,
-		}))
-		assert.Equal(t, []string{appSecretName, appSecretListName}, names)
-	})
-
-	t.Run("orchestrator's own pull secret and list still apply", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			agentOrchestratorImagePullSecretKey:           orchSecretName,
-			"agentOrchestrator.image.pullSecrets[0].name": orchSecretListName,
-		}))
-		assert.Equal(t, []string{orchSecretName, orchSecretListName}, names)
-	})
-
-	t.Run("both combine, application image first", func(t *testing.T) {
-		names := agentOrchestratorPullSecretNames(renderAgentOrchestrator(t, sonarqube, map[string]string{
-			"image.pullSecret":                  appSecretName,
-			agentOrchestratorImagePullSecretKey: orchSecretName,
-		}))
-		assert.Equal(t, []string{appSecretName, orchSecretName}, names)
-	})
+	assertAgentOrchestratorPullSecrets(t, agentCharts[1], "", "application image")
 }
 
 // The default S3 backend is unaffected by the FILESYSTEM/NFS addition (SONAR-31980): the
