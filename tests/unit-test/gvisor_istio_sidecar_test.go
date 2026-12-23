@@ -15,6 +15,17 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+// familyFailMsg, istioTLSModeLabel, agentRuntimeReadyzProbe, agentRuntimeLivezProbe and
+// agentEgressProxySuffix are literals repeated across this file's gVisor/Istio sidecar assertions
+// and helpers, kept as constants so each has a single place to update.
+const (
+	familyFailMsg           = "family %q"
+	istioTLSModeLabel       = "security.istio.io/tlsMode"
+	agentRuntimeReadyzProbe = "/app-health/agent-runtime/readyz"
+	agentRuntimeLivezProbe  = "/app-health/agent-runtime/livez"
+	agentEgressProxySuffix  = "agent-egress-proxy"
+)
+
 // Minimal local shapes for the two Istio CRDs this feature renders - there's no vendored Istio
 // Go API in this module, but UnmarshalK8SYaml only needs JSON tags that line up, not a real
 // client-go/Istio type.
@@ -94,7 +105,7 @@ func splitGvisorIstioDocs(manifest string) []string {
 
 func gvisorIstioRuntimeDeployment(t *testing.T, chart agentChart, fixture, family string, setValues map[string]string) appsv1.Deployment {
 	t.Helper()
-	output, err := renderGvisorIstioSidecar(t, chart, fixture, []string{"templates/agent-runtime.yaml"}, setValues)
+	output, err := renderGvisorIstioSidecar(t, chart, fixture, []string{agentRuntimeTemplate}, setValues)
 	require.NoError(t, err)
 	for _, doc := range splitGvisorIstioDocs(output) {
 		if !strings.Contains(doc, "kind: Deployment") {
@@ -102,11 +113,11 @@ func gvisorIstioRuntimeDeployment(t *testing.T, chart agentChart, fixture, famil
 		}
 		var deployment appsv1.Deployment
 		helm.UnmarshalK8SYaml(t, doc, &deployment)
-		if deployment.Labels["sonarqube.agent/family"] == family {
+		if deployment.Labels[agentFamilyLabel] == family {
 			return deployment
 		}
 	}
-	require.FailNowf(t, "no Deployment rendered", "family %q", family)
+	require.FailNowf(t, "no Deployment rendered", familyFailMsg, family)
 	return appsv1.Deployment{}
 }
 
@@ -120,11 +131,11 @@ func gvisorIstioRuntimeService(t *testing.T, chart agentChart, fixture, family s
 		}
 		var service corev1.Service
 		helm.UnmarshalK8SYaml(t, doc, &service)
-		if service.Labels["sonarqube.agent/family"] == family {
+		if service.Labels[agentFamilyLabel] == family {
 			return service
 		}
 	}
-	require.FailNowf(t, "no Service rendered", "family %q", family)
+	require.FailNowf(t, "no Service rendered", familyFailMsg, family)
 	return corev1.Service{}
 }
 
@@ -188,11 +199,11 @@ func gvisorIstioNetworkPolicy(t *testing.T, chart agentChart, fixture, family st
 	for _, doc := range splitGvisorIstioDocs(output) {
 		var policy networkingv1.NetworkPolicy
 		helm.UnmarshalK8SYaml(t, doc, &policy)
-		if policy.Labels["sonarqube.agent/family"] == family {
+		if policy.Labels[agentFamilyLabel] == family {
 			return policy
 		}
 	}
-	require.FailNowf(t, "no NetworkPolicy rendered", "family %q", family)
+	require.FailNowf(t, "no NetworkPolicy rendered", familyFailMsg, family)
 	return networkingv1.NetworkPolicy{}
 }
 
@@ -234,10 +245,10 @@ func TestGvisorIstioSidecarContainer(t *testing.T) {
 
 func assertGvisorIstioSidecarContainer(t *testing.T, chart agentChart, family string) {
 	t.Helper()
-	deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar.yaml", family, nil)
+	deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarFixture, family, nil)
 	podSpec := deployment.Spec.Template.Spec
 
-	assert.Equal(t, "istio", deployment.Spec.Template.Labels["security.istio.io/tlsMode"])
+	assert.Equal(t, "istio", deployment.Spec.Template.Labels[istioTLSModeLabel])
 
 	// Standard sidecar injection stamps these itself; nothing injects this hand-authored
 	// proxy, so without them the pod is invisible to Prometheus's own Kubernetes-SD scrape
@@ -272,11 +283,11 @@ func assertGvisorIstioSidecarContainer(t *testing.T, chart agentChart, family st
 		TimeoutSeconds int `json:"timeoutSeconds"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(env["ISTIO_KUBE_APP_PROBERS"]), &probers))
-	require.Contains(t, probers, "/app-health/agent-runtime/readyz")
-	require.Contains(t, probers, "/app-health/agent-runtime/livez")
-	assert.Equal(t, "/readyz", probers["/app-health/agent-runtime/readyz"].HTTPGet.Path)
-	assert.Equal(t, 8090, probers["/app-health/agent-runtime/readyz"].HTTPGet.Port)
-	assert.Equal(t, "/livez", probers["/app-health/agent-runtime/livez"].HTTPGet.Path)
+	require.Contains(t, probers, agentRuntimeReadyzProbe)
+	require.Contains(t, probers, agentRuntimeLivezProbe)
+	assert.Equal(t, "/readyz", probers[agentRuntimeReadyzProbe].HTTPGet.Path)
+	assert.Equal(t, 8090, probers[agentRuntimeReadyzProbe].HTTPGet.Port)
+	assert.Equal(t, "/livez", probers[agentRuntimeLivezProbe].HTTPGet.Path)
 
 	mounts := agentVolumeMountsByName(proxy.VolumeMounts)
 	for name, path := range map[string]string{
@@ -315,12 +326,12 @@ func assertGvisorIstioSidecarContainer(t *testing.T, chart agentChart, family st
 
 	require.NotNil(t, container.ReadinessProbe)
 	require.NotNil(t, container.ReadinessProbe.HTTPGet)
-	assert.Equal(t, "/app-health/agent-runtime/readyz", container.ReadinessProbe.HTTPGet.Path)
+	assert.Equal(t, agentRuntimeReadyzProbe, container.ReadinessProbe.HTTPGet.Path)
 	assert.Equal(t, int32(15020), container.ReadinessProbe.HTTPGet.Port.IntVal)
 
 	require.NotNil(t, container.LivenessProbe)
 	require.NotNil(t, container.LivenessProbe.HTTPGet)
-	assert.Equal(t, "/app-health/agent-runtime/livez", container.LivenessProbe.HTTPGet.Path)
+	assert.Equal(t, agentRuntimeLivezProbe, container.LivenessProbe.HTTPGet.Path)
 	assert.Equal(t, int32(15020), container.LivenessProbe.HTTPGet.Port.IntVal)
 }
 
@@ -331,7 +342,7 @@ func assertGvisorIstioSidecarContainer(t *testing.T, chart agentChart, family st
 func TestGvisorIstioSidecarContainerHonoursNamespace(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar.yaml", "hunter", map[string]string{"istio.namespace": "custom-istio"})
+			deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarFixture, "hunter", map[string]string{"istio.namespace": "custom-istio"})
 			env := map[string]string{}
 			for _, e := range deployment.Spec.Template.Spec.InitContainers[0].Env {
 				env[e.Name] = e.Value
@@ -350,7 +361,7 @@ func TestGvisorIstioSidecarResource(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
-					sidecar, found := gvisorIstioRuntimeSidecar(t, chart, "gvisor-istio-sidecar.yaml", family)
+					sidecar, found := gvisorIstioRuntimeSidecar(t, chart, gvisorIstioSidecarFixture, family)
 					require.True(t, found, "expected a Sidecar for family %q", family)
 
 					// Istio's WorkloadSelector field is "labels", not the Kubernetes-selector-style
@@ -376,7 +387,7 @@ func TestGvisorIstioSidecarResource(t *testing.T) {
 					assert.Equal(t, "127.0.0.1", egress.Bind)
 					assert.Equal(t, "NONE", egress.CaptureMode)
 					require.Len(t, egress.Hosts, 1)
-					assert.Contains(t, egress.Hosts[0], "agent-egress-proxy")
+					assert.Contains(t, egress.Hosts[0], agentEgressProxySuffix)
 				})
 			}
 		})
@@ -390,7 +401,7 @@ func TestGvisorIstioSidecarServiceTargetPort(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
-					service := gvisorIstioRuntimeService(t, chart, "gvisor-istio-sidecar.yaml", family)
+					service := gvisorIstioRuntimeService(t, chart, gvisorIstioSidecarFixture, family)
 					require.Len(t, service.Spec.Ports, 1)
 					assert.Equal(t, int32(8090), service.Spec.Ports[0].Port)
 					assert.Equal(t, int32(18080), service.Spec.Ports[0].TargetPort.IntVal)
@@ -412,7 +423,7 @@ func TestGvisorIstioSidecarPeerAuthentication(t *testing.T) {
 
 func assertGvisorIstioSidecarPeerAuthentication(t *testing.T, chart agentChart) {
 	t.Helper()
-	pas := gvisorIstioPeerAuthentications(t, chart, "gvisor-istio-sidecar.yaml", nil)
+	pas := gvisorIstioPeerAuthentications(t, chart, gvisorIstioSidecarFixture, nil)
 
 	for _, suffix := range []string{"agent-runtime-hunter", "agent-runtime-remediation"} {
 		match := findPeerAuthBySuffix(pas, suffix)
@@ -420,7 +431,7 @@ func assertGvisorIstioSidecarPeerAuthentication(t *testing.T, chart agentChart) 
 		assert.Equal(t, "STRICT", match.Spec.Mtls.Mode)
 	}
 
-	egressProxyPA := findPeerAuthBySuffix(pas, "agent-egress-proxy")
+	egressProxyPA := findPeerAuthBySuffix(pas, agentEgressProxySuffix)
 	require.NotNil(t, egressProxyPA, "expected the agent-egress-proxy PeerAuthentication")
 	assert.Equal(t, "STRICT", egressProxyPA.Spec.Mtls.Mode)
 	assert.Empty(t, egressProxyPA.Spec.PortLevelMtls, "portLevelMtls exception must be removed once the mesh sidecar is enabled")
@@ -434,9 +445,9 @@ func assertGvisorIstioSidecarPeerAuthentication(t *testing.T, chart agentChart) 
 func TestGvisorIstioSidecarPeerAuthenticationPermissiveRequiresGvisor(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			pas := gvisorIstioPeerAuthentications(t, chart, "gvisor-istio-sidecar.yaml", map[string]string{"gvisor.enabled": "false"})
+			pas := gvisorIstioPeerAuthentications(t, chart, gvisorIstioSidecarFixture, map[string]string{gvisorEnabledKey: "false"})
 
-			egressProxyPA := findPeerAuthBySuffix(pas, "agent-egress-proxy")
+			egressProxyPA := findPeerAuthBySuffix(pas, agentEgressProxySuffix)
 			require.NotNil(t, egressProxyPA, "expected the agent-egress-proxy PeerAuthentication")
 			assert.Equal(t, "STRICT", egressProxyPA.Spec.Mtls.Mode)
 			assert.Empty(t, egressProxyPA.Spec.PortLevelMtls, "no PERMISSIVE exception should remain once gVisor is disabled - the runtimes get standard sidecar injection and a real client cert")
@@ -450,7 +461,7 @@ func TestGvisorIstioSidecarPeerAuthenticationPermissiveRequiresGvisor(t *testing
 func TestGvisorIstioSidecarPeerAuthenticationRuntimeWithoutGvisor(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			pas := gvisorIstioPeerAuthentications(t, chart, "gvisor-istio-sidecar-off.yaml", map[string]string{"gvisor.enabled": "false"})
+			pas := gvisorIstioPeerAuthentications(t, chart, gvisorIstioSidecarOffFixture, map[string]string{gvisorEnabledKey: "false"})
 			match := findPeerAuthBySuffix(pas, "agent-runtime-hunter")
 			require.NotNil(t, match, "expected a PeerAuthentication for the standard-injected runtime")
 			assert.Equal(t, "STRICT", match.Spec.Mtls.Mode)
@@ -474,7 +485,7 @@ func TestGvisorIstioSidecarNetworkPolicy(t *testing.T) {
 
 func assertGvisorIstioSidecarNetworkPolicy(t *testing.T, chart agentChart, family string) {
 	t.Helper()
-	policy := gvisorIstioNetworkPolicy(t, chart, "gvisor-istio-sidecar.yaml", family, nil)
+	policy := gvisorIstioNetworkPolicy(t, chart, gvisorIstioSidecarFixture, family, nil)
 
 	ingressPorts := networkPolicyIngressPorts(policy.Spec.Ingress)
 	assert.Contains(t, ingressPorts, int32(18080))
@@ -492,7 +503,7 @@ func assertGvisorIstioSidecarNetworkPolicy(t *testing.T, chart agentChart, famil
 func TestGvisorIstioSidecarNetworkPolicyRuntimeWithoutGvisor(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			policy := gvisorIstioNetworkPolicy(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter", map[string]string{"gvisor.enabled": "false"})
+			policy := gvisorIstioNetworkPolicy(t, chart, gvisorIstioSidecarOffFixture, "hunter", map[string]string{gvisorEnabledKey: "false"})
 			ingressPorts := networkPolicyIngressPorts(policy.Spec.Ingress)
 			assert.Contains(t, ingressPorts, int32(15020))
 			assert.Contains(t, ingressPorts, int32(15021))
@@ -507,9 +518,9 @@ func TestGvisorIstioSidecarNetworkPolicyRuntimeWithoutGvisor(t *testing.T) {
 func TestGvisorIstioSidecarOffPath(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter", nil)
+			deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarOffFixture, "hunter", nil)
 			assert.Empty(t, deployment.Spec.Template.Spec.InitContainers)
-			assert.NotContains(t, deployment.Spec.Template.Labels, "security.istio.io/tlsMode")
+			assert.NotContains(t, deployment.Spec.Template.Labels, istioTLSModeLabel)
 			assert.NotContains(t, deployment.Spec.Template.Annotations, "prometheus.io/scrape")
 
 			container := deployment.Spec.Template.Spec.Containers[0]
@@ -526,14 +537,14 @@ func TestGvisorIstioSidecarOffPath(t *testing.T) {
 			require.NotNil(t, container.ReadinessProbe.HTTPGet)
 			assert.Equal(t, "http", container.ReadinessProbe.HTTPGet.Port.StrVal)
 
-			service := gvisorIstioRuntimeService(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter")
+			service := gvisorIstioRuntimeService(t, chart, gvisorIstioSidecarOffFixture, "hunter")
 			assert.Equal(t, "http", service.Spec.Ports[0].TargetPort.StrVal)
 
-			_, found := gvisorIstioRuntimeSidecar(t, chart, "gvisor-istio-sidecar-off.yaml", "hunter")
+			_, found := gvisorIstioRuntimeSidecar(t, chart, gvisorIstioSidecarOffFixture, "hunter")
 			assert.False(t, found, "no Sidecar should render when the feature is off")
 
-			pas := gvisorIstioPeerAuthentications(t, chart, "gvisor-istio-sidecar-off.yaml", nil)
-			egressProxyPA := findPeerAuthBySuffix(pas, "agent-egress-proxy")
+			pas := gvisorIstioPeerAuthentications(t, chart, gvisorIstioSidecarOffFixture, nil)
+			egressProxyPA := findPeerAuthBySuffix(pas, agentEgressProxySuffix)
 			var sawRuntimePA bool
 			for _, pa := range pas {
 				if strings.Contains(pa.Metadata.Name, "agent-runtime-") {
@@ -560,7 +571,7 @@ func TestGvisorIstioSidecarRequiresKubernetes129(t *testing.T) {
 				Logger:      logger.Discard,
 				ValuesFiles: []string{chart.valuesDir + "/gvisor-istio-sidecar.yaml"},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"}, "--kube-version=1.28.0")
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate}, "--kube-version=1.28.0")
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "istio.meshSidecar.enabled requires Kubernetes >= 1.29")
 		})
@@ -572,7 +583,7 @@ func TestGvisorIstioSidecarRequiresKubernetes129(t *testing.T) {
 func TestGvisorIstioSidecarPortConflict(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			_, err := renderGvisorIstioSidecar(t, chart, "gvisor-istio-sidecar-port-conflict.yaml", []string{"templates/agent-runtime.yaml"}, nil)
+			_, err := renderGvisorIstioSidecar(t, chart, "gvisor-istio-sidecar-port-conflict.yaml", []string{agentRuntimeTemplate}, nil)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "istio.meshSidecar.meshPort (8090) must differ from the hunter runtime port")
 		})
@@ -586,17 +597,17 @@ func TestGvisorIstioSidecarGatingMatrix(t *testing.T) {
 		name      string
 		setValues map[string]string
 	}{
-		{"istio.enabled=false", map[string]string{"istio.enabled": "false"}},
-		{"gvisor.enabled=false", map[string]string{"gvisor.enabled": "false"}},
+		{"istio.enabled=false", map[string]string{istioEnabledKey: "false"}},
+		{"gvisor.enabled=false", map[string]string{gvisorEnabledKey: "false"}},
 		{"istio.meshSidecar.enabled=false", map[string]string{"istio.meshSidecar.enabled": "false"}},
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					deployment := gvisorIstioRuntimeDeployment(t, chart, "gvisor-istio-sidecar.yaml", "hunter", tc.setValues)
+					deployment := gvisorIstioRuntimeDeployment(t, chart, gvisorIstioSidecarFixture, "hunter", tc.setValues)
 					assert.Empty(t, deployment.Spec.Template.Spec.InitContainers)
-					assert.NotContains(t, deployment.Spec.Template.Labels, "security.istio.io/tlsMode")
+					assert.NotContains(t, deployment.Spec.Template.Labels, istioTLSModeLabel)
 				})
 			}
 		})
