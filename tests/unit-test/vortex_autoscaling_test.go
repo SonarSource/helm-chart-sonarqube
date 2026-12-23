@@ -26,7 +26,6 @@ const (
 	vortexAggregateAcrossReplicasKey  = "vortexAnalysis.autoscaling.aggregateAcrossReplicas"
 	vortexWindowSecondsKey            = "vortexAnalysis.autoscaling.windowSeconds"
 
-	vortexEnabledFixture      = "vortex-enabled.yaml"
 	vortexAutoscalingFixture  = "vortex-autoscaling.yaml"
 	vortexScaledObjectFixture = "vortex-scaledobject.yaml"
 	vortexTemplatePath        = "templates/vortex.yaml"
