@@ -17,6 +17,14 @@ import (
 // fixture below is the whole pack with every NetworkPolicy on and gVisor left at its defaults.
 const openShiftAgenticFixture = "openshift-agentic.yaml"
 
+// Values key and literal RuntimeClass names repeated across the OpenShift agent runtime class
+// tests, kept in one place so changing one of them doesn't require touching every assertion that
+// uses it.
+const (
+	openShiftAgentRuntimeClassNameKey = "OpenShift.agentRuntimeClassName"
+	kataRemoteRuntimeClass            = "kata-remote"
+)
+
 // renderOpenShift renders the given templates against the OpenShift fixture. Helm executes
 // validation.yaml on every render, so a validation `fail` surfaces here regardless of which
 // template is the show-only target (used by the negative case below).
@@ -185,7 +193,7 @@ func TestOpenShiftGvisorOffByDefault(t *testing.T) {
 // The Kata RuntimeClass name is a cluster fact the chart cannot know - peer-pod clusters call it
 // kata-remote - so it has to be overridable, and overriding it must not start creating one.
 func TestOpenShiftAgentRuntimeClassOverride(t *testing.T) {
-	override := map[string]string{"OpenShift.agentRuntimeClassName": "kata-remote"}
+	override := map[string]string{openShiftAgentRuntimeClassNameKey: kataRemoteRuntimeClass}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			output, err := renderOpenShift(t, chart, override, "templates/gvisor.yaml")
@@ -197,7 +205,7 @@ func TestOpenShiftAgentRuntimeClassOverride(t *testing.T) {
 
 			for _, deployment := range openShiftAgentRuntimes(t, chart, override) {
 				require.NotNil(t, deployment.Spec.Template.Spec.RuntimeClassName, deployment.Name)
-				assert.Equal(t, "kata-remote", *deployment.Spec.Template.Spec.RuntimeClassName, deployment.Name)
+				assert.Equal(t, kataRemoteRuntimeClass, *deployment.Spec.Template.Spec.RuntimeClassName, deployment.Name)
 			}
 		})
 	}
@@ -207,7 +215,7 @@ func TestOpenShiftAgentRuntimeClassOverride(t *testing.T) {
 // operator: no runtimeClassName at all, so the runtimes are admitted under the default runtime
 // rather than rejected for referencing a RuntimeClass that does not exist.
 func TestOpenShiftAgentRuntimeClassOptOut(t *testing.T) {
-	optOut := map[string]string{"OpenShift.agentRuntimeClassName": ""}
+	optOut := map[string]string{openShiftAgentRuntimeClassNameKey: ""}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, deployment := range openShiftAgentRuntimes(t, chart, optOut) {
@@ -220,7 +228,7 @@ func TestOpenShiftAgentRuntimeClassOptOut(t *testing.T) {
 
 func openShiftAgentRuntimes(t *testing.T, chart agentChart, setValues map[string]string) []appsv1.Deployment {
 	t.Helper()
-	output, err := renderOpenShift(t, chart, setValues, "templates/agent-runtime.yaml")
+	output, err := renderOpenShift(t, chart, setValues, agentRuntimeTemplate)
 	require.NoError(t, err)
 
 	var deployments []appsv1.Deployment
@@ -238,8 +246,8 @@ func openShiftAgentRuntimes(t *testing.T, chart agentChart, setValues map[string
 // used to keep the whole pack from ever starting.
 func TestOpenShiftAgenticWorkloadsDropUids(t *testing.T) {
 	templates := []string{
-		"templates/agent-orchestrator.yaml",
-		"templates/agent-runtime.yaml",
+		agentOrchestratorTemplate,
+		agentRuntimeTemplate,
 		"templates/vortex.yaml",
 		"templates/agent-egress-proxy.yaml",
 		"templates/agent-key-derivation-hook.yaml",
@@ -275,7 +283,7 @@ func TestAgenticWorkloadsKeepUidsOffOpenShift(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			output, err := renderOpenShift(t, chart,
-				map[string]string{"OpenShift.enabled": "false"}, "templates/agent-orchestrator.yaml")
+				map[string]string{"OpenShift.enabled": "false"}, agentOrchestratorTemplate)
 			require.NoError(t, err)
 			assert.Contains(t, output, "runAsUser:")
 		})
@@ -287,7 +295,7 @@ func TestAgenticWorkloadsKeepUidsOffOpenShift(t *testing.T) {
 func TestOpenShiftOrchestratorPodSecurityContextAbsent(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderOpenShift(t, chart, nil, "templates/agent-orchestrator.yaml")
+			output, err := renderOpenShift(t, chart, nil, agentOrchestratorTemplate)
 			require.NoError(t, err)
 
 			var deployment appsv1.Deployment
@@ -311,7 +319,7 @@ func TestOpenShiftOracleJdbcDriverInitContainersDropUids(t *testing.T) {
 	oracleDriver := map[string]string{"jdbcOverwrite.oracleJdbcDriver.url": "https://example.com/ojdbc11.jar"}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			for _, template := range []string{chart.appTemplate, "templates/agent-orchestrator.yaml"} {
+			for _, template := range []string{chart.appTemplate, agentOrchestratorTemplate} {
 				t.Run(template, func(t *testing.T) {
 					output, err := renderOpenShift(t, chart, oracleDriver, template)
 					require.NoError(t, err)
@@ -354,10 +362,10 @@ func TestOpenShiftAgentRuntimeClassCheckSkippedWithoutCluster(t *testing.T) {
 		set  map[string]string
 	}{
 		{"default kata", nil},
-		{"another runtime", map[string]string{"OpenShift.agentRuntimeClassName": "kata-remote"}},
-		{"name that cannot exist", map[string]string{"OpenShift.agentRuntimeClassName": "no-such-runtimeclass"}},
+		{"another runtime", map[string]string{openShiftAgentRuntimeClassNameKey: kataRemoteRuntimeClass}},
+		{"name that cannot exist", map[string]string{openShiftAgentRuntimeClassNameKey: "no-such-runtimeclass"}},
 		{"check bypassed", map[string]string{"OpenShift.skipAgentRuntimeClassCheck": "true"}},
-		{"sandboxing opted out", map[string]string{"OpenShift.agentRuntimeClassName": ""}},
+		{"sandboxing opted out", map[string]string{openShiftAgentRuntimeClassNameKey: ""}},
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
@@ -365,7 +373,7 @@ func TestOpenShiftAgentRuntimeClassCheckSkippedWithoutCluster(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					// The guard lives in validation.yaml, which Helm renders whatever the
 					// --show-only target is, so any template proves it did not fire.
-					_, err := renderOpenShift(t, chart, tc.set, "templates/agent-runtime.yaml")
+					_, err := renderOpenShift(t, chart, tc.set, agentRuntimeTemplate)
 					require.NoError(t, err)
 				})
 			}
@@ -378,10 +386,10 @@ func TestOpenShiftAgentRuntimeClassCheckSkippedWithoutCluster(t *testing.T) {
 func TestOpenShiftSkipAgentRuntimeClassCheckChangesNoManifest(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			checked, err := renderOpenShift(t, chart, nil, "templates/agent-runtime.yaml")
+			checked, err := renderOpenShift(t, chart, nil, agentRuntimeTemplate)
 			require.NoError(t, err)
 			bypassed, err := renderOpenShift(t, chart,
-				map[string]string{"OpenShift.skipAgentRuntimeClassCheck": "true"}, "templates/agent-runtime.yaml")
+				map[string]string{"OpenShift.skipAgentRuntimeClassCheck": "true"}, agentRuntimeTemplate)
 			require.NoError(t, err)
 			assert.Equal(t, checked, bypassed)
 		})
