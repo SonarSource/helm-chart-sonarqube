@@ -12,6 +12,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// changeAdminPasswordHookTemplate and sonarqubeTestTemplate are the two short-lived pod templates
+// this file's quitquitquit assertions render, kept as constants since both are repeated across
+// the hook-and-test-pod cases below.
+const (
+	changeAdminPasswordHookTemplate = "templates/change-admin-password-hook.yaml"
+	sonarqubeTestTemplate           = "templates/tests/sonarqube-test.yaml"
+)
+
 // renderHookTestPodCommand renders either the change-admin-password hook Job or the helm-test
 // Pod off the istio-hook-test-pods fixture and returns the single container's command.
 func renderHookTestPodCommand(t *testing.T, chart agentChart, template string, setValues map[string]string) []string {
@@ -23,7 +31,7 @@ func renderHookTestPodCommand(t *testing.T, chart agentChart, template string, s
 	}
 	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{template})
 	require.NoError(t, err)
-	if template == "templates/change-admin-password-hook.yaml" {
+	if template == changeAdminPasswordHookTemplate {
 		var job batchv1.Job
 		helm.UnmarshalK8SYaml(t, output, &job)
 		require.Len(t, job.Spec.Template.Spec.Containers, 1)
@@ -36,8 +44,8 @@ func renderHookTestPodCommand(t *testing.T, chart agentChart, template string, s
 }
 
 var istioHookAndTestPodTemplates = []string{
-	"templates/change-admin-password-hook.yaml",
-	"templates/tests/sonarqube-test.yaml",
+	changeAdminPasswordHookTemplate,
+	sonarqubeTestTemplate,
 }
 
 // Without a native sidecar (Istio >= 1.27 + Kubernetes >= 1.29), istio-proxy never exits on its
@@ -69,15 +77,15 @@ func TestIstioSidecarHookAndTestPodShutdownProxy(t *testing.T) {
 func TestIstioSidecarHookAndTestPodNoShutdownWhenIstioDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			t.Run("templates/change-admin-password-hook.yaml", func(t *testing.T) {
-				command := renderHookTestPodCommand(t, chart, "templates/change-admin-password-hook.yaml", map[string]string{"istio.enabled": "false"})
+			t.Run(changeAdminPasswordHookTemplate, func(t *testing.T) {
+				command := renderHookTestPodCommand(t, chart, changeAdminPasswordHookTemplate, map[string]string{istioEnabledKey: "false"})
 				require.Len(t, command, 3)
 				script := command[2]
 				assert.NotContains(t, script, "quitquitquit")
 				assert.True(t, strings.HasSuffix(strings.TrimSpace(script), "exit $rc"))
 			})
-			t.Run("templates/tests/sonarqube-test.yaml", func(t *testing.T) {
-				command := renderHookTestPodCommand(t, chart, "templates/tests/sonarqube-test.yaml", map[string]string{"istio.enabled": "false"})
+			t.Run(sonarqubeTestTemplate, func(t *testing.T) {
+				command := renderHookTestPodCommand(t, chart, sonarqubeTestTemplate, map[string]string{istioEnabledKey: "false"})
 				assert.Equal(t, []string{"curl"}, command, "no shell wrapper needed once there's no shutdown call to make")
 			})
 		})

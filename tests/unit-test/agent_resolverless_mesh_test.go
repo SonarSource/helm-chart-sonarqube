@@ -12,7 +12,7 @@ import (
 // runtimeHostAliases returns the hostAliases on an agent runtime's pod template.
 func runtimeHostAliases(t *testing.T, chart agentChart, fixture, family string, setValues map[string]string) []corev1.HostAlias {
 	t.Helper()
-	spec := agenticPodSpec(t, chart, "templates/agent-runtime.yaml", fixture, setValues, family)
+	spec := agenticPodSpec(t, chart, agentRuntimeTemplate, fixture, setValues, family)
 	return spec.HostAliases
 }
 
@@ -29,7 +29,7 @@ func runtimeHostAliases(t *testing.T, chart agentChart, fixture, family string, 
 // xds-grpc cluster is STATIC over a Unix socket. So the mapping belongs in hostAliases, keeping
 // the hostname (and with it istiod's TLS SAN validation) intact.
 func TestAgentRuntimeResolverlessMesh(t *testing.T) {
-	const clusterIP = "10.96.0.42"
+	const clusterIP = pinnedIstiodClusterIP
 
 	for _, chart := range agentCharts {
 		if !chart.hasEgressProxy {
@@ -39,8 +39,8 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				// The hand-authored mesh sidecar path: sandboxed pod, Envoy present.
 				t.Run(family+": mesh sidecar gets the istiod mapping", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar.yaml", family,
-						map[string]string{"istio.istiodClusterIP": clusterIP})
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarFixture, family,
+						map[string]string{istiodClusterIPKey: clusterIP})
 					require.Len(t, aliases, 1)
 					assert.Equal(t, clusterIP, aliases[0].IP)
 					// Both spellings: the two injection paths write discoveryAddress differently.
@@ -51,10 +51,10 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 
 				// Standard injection: not sandboxed, so the injector supplies the Envoy.
 				t.Run(family+": standard injection gets the istiod mapping", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar.yaml", family,
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarFixture, family,
 						map[string]string{
-							"gvisor.enabled":        "false",
-							"istio.istiodClusterIP": clusterIP,
+							gvisorEnabledKey:   "false",
+							istiodClusterIPKey: clusterIP,
 						})
 					require.Len(t, aliases, 1)
 					assert.Equal(t, clusterIP, aliases[0].IP)
@@ -62,10 +62,10 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 
 				// istio.namespace is not assumed to be istio-system.
 				t.Run(family+": the mapping follows istio.namespace", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar.yaml", family,
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarFixture, family,
 						map[string]string{
-							"istio.namespace":       "mesh-control",
-							"istio.istiodClusterIP": clusterIP,
+							"istio.namespace":  "mesh-control",
+							istiodClusterIPKey: clusterIP,
 						})
 					require.Len(t, aliases, 1)
 					assert.ElementsMatch(t,
@@ -77,16 +77,16 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 				// mesh at all - in both cases the runtime resolves nothing, reaching the Agent
 				// Egress Proxy by the ClusterIP kubelet hands it as a service-link variable.
 				t.Run(family+": no hostAliases without an Envoy", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar-off.yaml", family,
-						map[string]string{"istio.istiodClusterIP": clusterIP})
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarOffFixture, family,
+						map[string]string{istiodClusterIPKey: clusterIP})
 					assert.Empty(t, aliases)
 				})
 
 				t.Run(family+": no hostAliases with istio disabled", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar.yaml", family,
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarFixture, family,
 						map[string]string{
-							"istio.enabled":         "false",
-							"istio.istiodClusterIP": clusterIP,
+							istioEnabledKey:    "false",
+							istiodClusterIPKey: clusterIP,
 						})
 					assert.Empty(t, aliases)
 				})
@@ -100,9 +100,9 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 				// observable against a cluster, and is covered by live verification instead.
 				t.Run(family+": auto with no cluster to read fails the render", func(t *testing.T) {
 					_, err := helm.RenderTemplateE(t,
-						agentPropertiesOptions(chart, "gvisor-istio-sidecar.yaml",
-							map[string]string{"istio.istiodClusterIP": "auto"}),
-						chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+						agentPropertiesOptions(chart, gvisorIstioSidecarFixture,
+							map[string]string{istiodClusterIPKey: "auto"}),
+						chart.path, chart.release, []string{agentRuntimeTemplate})
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), "istiodClusterIP")
 				})
@@ -110,8 +110,8 @@ func TestAgentRuntimeResolverlessMesh(t *testing.T) {
 				// "" is the escape hatch for an operator who needs the runtimes to keep DNS, so
 				// it has to win over the secure default rather than read as "unset".
 				t.Run(family+": empty opts out even with an Envoy", func(t *testing.T) {
-					aliases := runtimeHostAliases(t, chart, "gvisor-istio-sidecar.yaml", family,
-						map[string]string{"istio.istiodClusterIP": ""})
+					aliases := runtimeHostAliases(t, chart, gvisorIstioSidecarFixture, family,
+						map[string]string{istiodClusterIPKey: ""})
 					assert.Empty(t, aliases)
 				})
 			}
@@ -131,15 +131,15 @@ func TestAgentRuntimeIstiodClusterIPRejectsNonAddress(t *testing.T) {
 		}
 		t.Run(chart.name, func(t *testing.T) {
 			for _, bad := range []string{
-				"istiod.istio-system.svc", // the name this value exists to stop resolving
-				"autodiscover",            // not the sentinel
-				"auto ",                   // nor is a padded one
-				"10.96.0.42/32",           // an address, but a CIDR
+				"istiod.istio-system.svc",     // the name this value exists to stop resolving
+				"autodiscover",                // not the sentinel
+				"auto ",                       // nor is a padded one
+				pinnedIstiodClusterIP + "/32", // an address, but a CIDR
 			} {
 				t.Run(bad, func(t *testing.T) {
 					_, err := renderAgentRuntimeNetworkPolicy(t, chart, map[string]string{
-						"istio.enabled":         "true",
-						"istio.istiodClusterIP": bad,
+						istioEnabledKey:    "true",
+						istiodClusterIPKey: bad,
 					})
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), "istiodClusterIP")
@@ -160,8 +160,8 @@ func TestAgentRuntimeIstiodClusterIPAutoIsAccepted(t *testing.T) {
 		}
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"istio.enabled":         "true",
-				"istio.istiodClusterIP": "auto",
+				istioEnabledKey:    "true",
+				istiodClusterIPKey: "auto",
 			}
 			// sonarqube-dce refuses to render under Istio unless the Hazelcast channels are
 			// pinned; irrelevant here, but the gate runs first.
@@ -188,9 +188,9 @@ func TestAgentRuntimeIstiodClusterIPAutoFailsWithoutLiveCluster(t *testing.T) {
 		}
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"istio.enabled":         "true",
-				"gvisor.enabled":        "false",
-				"istio.istiodClusterIP": "auto",
+				istioEnabledKey:    "true",
+				gvisorEnabledKey:   "false",
+				istiodClusterIPKey: "auto",
 			}
 			// sonarqube-dce refuses to render under Istio unless the Hazelcast channels are
 			// pinned; irrelevant here, but the gate runs first.

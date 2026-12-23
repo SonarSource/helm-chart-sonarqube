@@ -9,6 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// sandboxIstioSidecarFixture is the values fixture exercising the generic
+// agentRuntimeSandbox.enabled path (as opposed to gvisor.enabled) throughout this file.
+const sandboxIstioSidecarFixture = "sandbox-istio-sidecar.yaml"
+
 // agentRuntimeSandbox.enabled is the generic, non-gVisor alternative to gvisor.enabled: any
 // sandboxing RuntimeClass that can't grant istio-init NET_ADMIN (e.g. Kata Containers under AKS
 // Pod Sandboxing) can opt into the exact same mesh-sidecar treatment gVisor gets. The
@@ -24,11 +28,11 @@ func TestAgentRuntimeSandboxUsesCallerRuntimeClass(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
-					deployment := gvisorIstioRuntimeDeployment(t, chart, "sandbox-istio-sidecar.yaml", family, nil)
+					deployment := gvisorIstioRuntimeDeployment(t, chart, sandboxIstioSidecarFixture, family, nil)
 					require.NotNil(t, deployment.Spec.Template.Spec.RuntimeClassName)
 					assert.Equal(t, "kata-mshv-vm-isolation", *deployment.Spec.Template.Spec.RuntimeClassName)
-					assert.Equal(t, "false", deployment.Spec.Template.Annotations["sidecar.istio.io/inject"])
-					assert.Equal(t, "false", deployment.Spec.Template.Labels["sidecar.istio.io/inject"])
+					assert.Equal(t, "false", deployment.Spec.Template.Annotations[sidecarIstioInjectAnnotation])
+					assert.Equal(t, "false", deployment.Spec.Template.Labels[sidecarIstioInjectAnnotation])
 				})
 			}
 		})
@@ -42,24 +46,24 @@ func TestAgentRuntimeSandboxMeshSidecarShape(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
-					deployment := gvisorIstioRuntimeDeployment(t, chart, "sandbox-istio-sidecar.yaml", family, nil)
+					deployment := gvisorIstioRuntimeDeployment(t, chart, sandboxIstioSidecarFixture, family, nil)
 					require.Len(t, deployment.Spec.Template.Spec.InitContainers, 1)
 					assert.Equal(t, "istio-proxy", deployment.Spec.Template.Spec.InitContainers[0].Name)
-					assert.Equal(t, "istio", deployment.Spec.Template.Labels["security.istio.io/tlsMode"])
+					assert.Equal(t, "istio", deployment.Spec.Template.Labels[istioTLSModeLabel])
 
-					sidecar, found := gvisorIstioRuntimeSidecar(t, chart, "sandbox-istio-sidecar.yaml", family)
+					sidecar, found := gvisorIstioRuntimeSidecar(t, chart, sandboxIstioSidecarFixture, family)
 					require.True(t, found, "expected a Sidecar CR for family %q", family)
 					assert.Equal(t, chart.name+"-agent-runtime-"+family, sidecar.Spec.WorkloadSelector.Labels["app"])
 
-					service := gvisorIstioRuntimeService(t, chart, "sandbox-istio-sidecar.yaml", family)
+					service := gvisorIstioRuntimeService(t, chart, sandboxIstioSidecarFixture, family)
 					assert.Equal(t, int32(18080), service.Spec.Ports[0].TargetPort.IntVal)
 
-					policy := gvisorIstioNetworkPolicy(t, chart, "sandbox-istio-sidecar.yaml", family, nil)
+					policy := gvisorIstioNetworkPolicy(t, chart, sandboxIstioSidecarFixture, family, nil)
 					ingressPorts := networkPolicyIngressPorts(policy.Spec.Ingress)
 					assert.Contains(t, ingressPorts, int32(18080))
 					assert.NotContains(t, ingressPorts, int32(8090), "the app's own un-intercepted port must not be exposed")
 
-					pas := gvisorIstioPeerAuthentications(t, chart, "sandbox-istio-sidecar.yaml", nil)
+					pas := gvisorIstioPeerAuthentications(t, chart, sandboxIstioSidecarFixture, nil)
 					match := findPeerAuthBySuffix(pas, "agent-runtime-"+family)
 					require.NotNil(t, match, "expected a PeerAuthentication for family %q", family)
 					assert.Equal(t, "STRICT", match.Spec.Mtls.Mode)
@@ -76,16 +80,16 @@ func TestAgentRuntimeSandboxEgressProxyPermissiveException(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("absent when meshSidecar is enabled", func(t *testing.T) {
-				pas := gvisorIstioPeerAuthentications(t, chart, "sandbox-istio-sidecar.yaml", nil)
-				egressProxyPA := findPeerAuthBySuffix(pas, "agent-egress-proxy")
+				pas := gvisorIstioPeerAuthentications(t, chart, sandboxIstioSidecarFixture, nil)
+				egressProxyPA := findPeerAuthBySuffix(pas, agentEgressProxySuffix)
 				require.NotNil(t, egressProxyPA)
 				assert.Equal(t, "STRICT", egressProxyPA.Spec.Mtls.Mode)
 				assert.Empty(t, egressProxyPA.Spec.PortLevelMtls, "no PERMISSIVE exception should remain once the mesh sidecar gives the runtime a real client cert")
 			})
 
 			t.Run("present when meshSidecar is disabled", func(t *testing.T) {
-				pas := gvisorIstioPeerAuthentications(t, chart, "sandbox-istio-sidecar.yaml", map[string]string{"istio.meshSidecar.enabled": "false"})
-				egressProxyPA := findPeerAuthBySuffix(pas, "agent-egress-proxy")
+				pas := gvisorIstioPeerAuthentications(t, chart, sandboxIstioSidecarFixture, map[string]string{"istio.meshSidecar.enabled": "false"})
+				egressProxyPA := findPeerAuthBySuffix(pas, agentEgressProxySuffix)
 				require.NotNil(t, egressProxyPA)
 				require.NotEmpty(t, egressProxyPA.Spec.PortLevelMtls, "the PERMISSIVE exception must appear once the runtime is sandboxed with no mesh identity")
 				assert.Equal(t, "PERMISSIVE", egressProxyPA.Spec.PortLevelMtls["3128"].Mode)
@@ -101,12 +105,12 @@ func TestAgentRuntimeSandboxEgressProxyPermissiveException(t *testing.T) {
 func TestAgentRuntimeSandboxDisabledRevertsToStandardInjection(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := gvisorIstioRuntimeDeployment(t, chart, "sandbox-istio-sidecar.yaml", "hunter",
+			deployment := gvisorIstioRuntimeDeployment(t, chart, sandboxIstioSidecarFixture, "hunter",
 				map[string]string{"agentRuntimeSandbox.enabled": "false"})
 			assert.Empty(t, deployment.Spec.Template.Spec.RuntimeClassName)
 			assert.Empty(t, deployment.Spec.Template.Spec.InitContainers)
-			assert.Equal(t, "true", deployment.Spec.Template.Annotations["sidecar.istio.io/inject"])
-			assert.Equal(t, "true", deployment.Spec.Template.Labels["sidecar.istio.io/inject"])
+			assert.Equal(t, "true", deployment.Spec.Template.Annotations[sidecarIstioInjectAnnotation])
+			assert.Equal(t, "true", deployment.Spec.Template.Labels[sidecarIstioInjectAnnotation])
 		})
 	}
 }
@@ -118,10 +122,10 @@ func TestAgentRuntimeSandboxRequiresRuntimeClassName(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/sandbox-istio-sidecar.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + sandboxIstioSidecarFixture},
 				SetValues:   map[string]string{"agentRuntimeSandbox.runtimeClassName": ""},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "agentRuntimeSandbox.enabled=true requires a non-empty agentRuntimeSandbox.runtimeClassName")
 		})
