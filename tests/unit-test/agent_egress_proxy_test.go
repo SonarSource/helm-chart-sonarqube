@@ -16,6 +16,26 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 )
 
+// Template paths, values keys and fixture literals repeated across the Agent Egress Proxy tests in
+// this file, kept in one place so changing one of them doesn't require touching every test case
+// that asserts on it.
+const (
+	agentEgressProxyServiceTemplate         = "templates/agent-egress-proxy-service.yaml"
+	agentEgressProxyConfigMapTemplate       = "templates/agent-egress-proxy-configmap.yaml"
+	agentEgressProxyNetworkPolicyTemplate   = "templates/agent-egress-proxy-networkpolicy.yaml"
+	hunterAgentImageRepositoryKey           = "hunterAgent.image.repository"
+	hunterAgentImageTagKey                  = "hunterAgent.image.tag"
+	exampleHunterAgentImage                 = "example.com/hunter-agent"
+	remediationAgentImageRepositoryKey      = "remediationAgent.image.repository"
+	remediationAgentImageTagKey             = "remediationAgent.image.tag"
+	exampleRemediationAgentImage            = "example.com/remediation-agent"
+	agentEgressProxyNetworkPolicyEnabledKey = "agentEgressProxy.networkPolicy.enabled"
+	squidConfKey                            = "squid.conf"
+	exampleDomain                           = "example.com"
+	dotExampleDomain                        = ".example.com"
+	apiExampleDomain                        = "api.example.com"
+)
+
 // egressProxyCharts is the subset of agentCharts with an Agent Egress Proxy component. Every test
 // in this file loops over it instead of pinning to one chart, since the proxy now exists on both.
 var egressProxyCharts = func() []agentChart {
@@ -77,8 +97,8 @@ func renderAgentEgressProxyTemplatesAs(t *testing.T, chart agentChart, release s
 
 var egressProxyTemplates = []string{
 	"templates/agent-egress-proxy.yaml",
-	"templates/agent-egress-proxy-service.yaml",
-	"templates/agent-egress-proxy-configmap.yaml",
+	agentEgressProxyServiceTemplate,
+	agentEgressProxyConfigMapTemplate,
 	"templates/agent-egress-proxy-poddisruptionbudget.yaml",
 }
 
@@ -90,7 +110,7 @@ func TestAgentEgressProxyRequired(t *testing.T) {
 			chart := chart
 
 			t.Run("both disabled renders nothing", func(t *testing.T) {
-				for _, tpl := range append(egressProxyTemplates, "templates/agent-egress-proxy-networkpolicy.yaml") {
+				for _, tpl := range append(egressProxyTemplates, agentEgressProxyNetworkPolicyTemplate) {
 					opts := &helm.Options{
 						Logger:      logger.Discard,
 						ValuesFiles: []string{chart.valuesDir + "/agent-all-disabled.yaml"},
@@ -144,9 +164,9 @@ func TestAgentEgressProxyRequired(t *testing.T) {
 func renderAgentEgressProxyDeployment(t *testing.T, chart agentChart, setValues map[string]string) appsv1.Deployment {
 	t.Helper()
 	merged := map[string]string{
-		"hunterAgent.enabled":          "true",
-		"hunterAgent.image.repository": "example.com/hunter-agent",
-		"hunterAgent.image.tag":        "1",
+		hunterAgentEnabledKey:         "true",
+		hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+		hunterAgentImageTagKey:        "1",
 	}
 	for k, v := range setValues {
 		merged[k] = v
@@ -194,9 +214,9 @@ func TestAgentEgressProxyConfigMapContent(t *testing.T) {
 	for _, chart := range egressProxyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.enabled":                "true",
-				"hunterAgent.image.repository":       "example.com/hunter-agent",
-				"hunterAgent.image.tag":              "1",
+				hunterAgentEnabledKey:                "true",
+				hunterAgentImageRepositoryKey:        exampleHunterAgentImage,
+				hunterAgentImageTagKey:               "1",
 				"agentEgressProxy.allowedDomains[0]": ".anthropic.com",
 				"agentEgressProxy.allowedDomains[1]": "example.org",
 			}
@@ -229,9 +249,9 @@ func TestAgentEgressProxyOmitsAllowedDomainsAclWhenEmpty(t *testing.T) {
 	for _, chart := range egressProxyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.enabled":          "true",
-				"hunterAgent.image.repository": "example.com/hunter-agent",
-				"hunterAgent.image.tag":        "1",
+				hunterAgentEnabledKey:         "true",
+				hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+				hunterAgentImageTagKey:        "1",
 			}
 			conf := renderAgentEgressProxySquidConf(t, chart, setValues)
 
@@ -252,29 +272,29 @@ func TestAgentEgressProxyRejectsOverlappingAllowedDomains(t *testing.T) {
 		covered   string
 		coveredBy string
 	}{
-		{name: "bare then dotted", domains: []string{"example.com", ".example.com"}, covered: "example.com", coveredBy: ".example.com"},
-		{name: "dotted then bare", domains: []string{".example.com", "example.com"}, covered: "example.com", coveredBy: ".example.com"},
-		{name: "mixed case", domains: []string{"Example.com", ".example.COM"}, covered: "example.com", coveredBy: ".example.com"},
-		{name: "subdomain then dotted", domains: []string{"api.example.com", ".example.com"}, covered: "api.example.com", coveredBy: ".example.com"},
-		{name: "dotted then subdomain", domains: []string{".example.com", "api.example.com"}, covered: "api.example.com", coveredBy: ".example.com"},
-		{name: "dotted subdomain", domains: []string{".api.example.com", ".example.com"}, covered: ".api.example.com", coveredBy: ".example.com"},
-		{name: "valid: dotted alone", domains: []string{".example.com"}},
-		{name: "valid: bare domain and its subdomain", domains: []string{"example.com", "api.example.com"}},
-		{name: "valid: suffix without a label boundary", domains: []string{"badexample.com", ".example.com"}},
-		{name: "valid: exact duplicate", domains: []string{".example.com", ".example.com"}},
+		{name: "bare then dotted", domains: []string{exampleDomain, dotExampleDomain}, covered: exampleDomain, coveredBy: dotExampleDomain},
+		{name: "dotted then bare", domains: []string{dotExampleDomain, exampleDomain}, covered: exampleDomain, coveredBy: dotExampleDomain},
+		{name: "mixed case", domains: []string{"Example.com", ".example.COM"}, covered: exampleDomain, coveredBy: dotExampleDomain},
+		{name: "subdomain then dotted", domains: []string{apiExampleDomain, dotExampleDomain}, covered: apiExampleDomain, coveredBy: dotExampleDomain},
+		{name: "dotted then subdomain", domains: []string{dotExampleDomain, apiExampleDomain}, covered: apiExampleDomain, coveredBy: dotExampleDomain},
+		{name: "dotted subdomain", domains: []string{".api.example.com", dotExampleDomain}, covered: ".api.example.com", coveredBy: dotExampleDomain},
+		{name: "valid: dotted alone", domains: []string{dotExampleDomain}},
+		{name: "valid: bare domain and its subdomain", domains: []string{exampleDomain, apiExampleDomain}},
+		{name: "valid: suffix without a label boundary", domains: []string{"badexample.com", dotExampleDomain}},
+		{name: "valid: exact duplicate", domains: []string{dotExampleDomain, dotExampleDomain}},
 	}
 	for _, chart := range egressProxyCharts {
 		for _, tc := range cases {
 			t.Run(chart.name+"/"+tc.name, func(t *testing.T) {
 				setValues := map[string]string{
-					"hunterAgent.enabled":          "true",
-					"hunterAgent.image.repository": "example.com/hunter-agent",
-					"hunterAgent.image.tag":        "1",
+					hunterAgentEnabledKey:         "true",
+					hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+					hunterAgentImageTagKey:        "1",
 				}
 				for i, d := range tc.domains {
 					setValues[fmt.Sprintf("agentEgressProxy.allowedDomains[%d]", i)] = d
 				}
-				_, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-configmap.yaml"})
+				_, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyConfigMapTemplate})
 				if tc.covered == "" {
 					require.NoError(t, err)
 					return
@@ -293,9 +313,9 @@ func TestAgentEgressProxyExtraSquidConfPrecedesDenyAll(t *testing.T) {
 	for _, chart := range egressProxyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.enabled":             "true",
-				"hunterAgent.image.repository":    "example.com/hunter-agent",
-				"hunterAgent.image.tag":           "1",
+				hunterAgentEnabledKey:             "true",
+				hunterAgentImageRepositoryKey:     exampleHunterAgentImage,
+				hunterAgentImageTagKey:            "1",
 				"agentEgressProxy.extraSquidConf": "http_access allow example_marker",
 			}
 			conf := renderAgentEgressProxySquidConf(t, chart, setValues)
@@ -311,12 +331,12 @@ func TestAgentEgressProxyExtraSquidConfPrecedesDenyAll(t *testing.T) {
 
 func renderAgentEgressProxySquidConf(t *testing.T, chart agentChart, setValues map[string]string) string {
 	t.Helper()
-	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-configmap.yaml"})
+	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyConfigMapTemplate})
 	require.NoError(t, err)
 
 	var cm corev1.ConfigMap
 	helm.UnmarshalK8SYaml(t, output, &cm)
-	return cm.Data["squid.conf"]
+	return cm.Data[squidConfKey]
 }
 
 // urlpathRegexMatcher pulls the patterns off a rendered `acl <name> urlpath_regex ...` line and
@@ -369,9 +389,9 @@ func assertAgenticEndpointRegexMatches(t *testing.T, chart agentChart, webContex
 	t.Helper()
 
 	setValues := map[string]string{
-		"remediationAgent.enabled":          "true",
-		"remediationAgent.image.repository": "example.com/remediation-agent",
-		"remediationAgent.image.tag":        "1",
+		remediationAgentEnabledKey:         "true",
+		remediationAgentImageRepositoryKey: exampleRemediationAgentImage,
+		remediationAgentImageTagKey:        "1",
 	}
 	if webContext != "" {
 		setValues["sonarWebContext"] = webContext
@@ -408,17 +428,17 @@ func TestAgentEgressProxyAlwaysAllowsSonarQubeAgenticEndpoints(t *testing.T) {
 
 			t.Run("present regardless of allowedDomains, scoped to the remediation listener", func(t *testing.T) {
 				setValues := map[string]string{
-					"remediationAgent.enabled":          "true",
-					"remediationAgent.image.repository": "example.com/remediation-agent",
-					"remediationAgent.image.tag":        "1",
+					remediationAgentEnabledKey:         "true",
+					remediationAgentImageRepositoryKey: exampleRemediationAgentImage,
+					remediationAgentImageTagKey:        "1",
 					// allowedDomains left empty on purpose: the SonarQube allow rule must not depend on it.
 				}
-				output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-configmap.yaml"})
+				output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyConfigMapTemplate})
 				require.NoError(t, err)
 
 				var cm corev1.ConfigMap
 				helm.UnmarshalK8SYaml(t, output, &cm)
-				conf := cm.Data["squid.conf"]
+				conf := cm.Data[squidConfKey]
 
 				// Fully qualified, not the bare short name - Squid's own DNS resolver doesn't honour
 				// /etc/resolv.conf's search list, so a bare Service name can never resolve for it.
@@ -431,9 +451,9 @@ func TestAgentEgressProxyAlwaysAllowsSonarQubeAgenticEndpoints(t *testing.T) {
 
 			t.Run("absent when only Hunter is enabled", func(t *testing.T) {
 				setValues := map[string]string{
-					"hunterAgent.enabled":          "true",
-					"hunterAgent.image.repository": "example.com/hunter-agent",
-					"hunterAgent.image.tag":        "1",
+					hunterAgentEnabledKey:         "true",
+					hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+					hunterAgentImageTagKey:        "1",
 				}
 				conf := renderAgentEgressProxySquidConf(t, chart, setValues)
 
@@ -464,17 +484,17 @@ func TestAgentEgressProxyAlwaysAllowsSonarQubeAgenticEndpoints(t *testing.T) {
 
 			t.Run("dstdomain tracks the fullname prefix and service.externalPort overrides", func(t *testing.T) {
 				setValues := map[string]string{
-					"remediationAgent.enabled":          "true",
-					"remediationAgent.image.repository": "example.com/remediation-agent",
-					"remediationAgent.image.tag":        "1",
-					"service.externalPort":              "9001",
+					remediationAgentEnabledKey:         "true",
+					remediationAgentImageRepositoryKey: exampleRemediationAgentImage,
+					remediationAgentImageTagKey:        "1",
+					"service.externalPort":             "9001",
 				}
-				output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-configmap.yaml"})
+				output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyConfigMapTemplate})
 				require.NoError(t, err)
 
 				var cm corev1.ConfigMap
 				helm.UnmarshalK8SYaml(t, output, &cm)
-				conf := cm.Data["squid.conf"]
+				conf := cm.Data[squidConfKey]
 
 				assert.Contains(t, conf, "acl sonarqube_host dstdomain "+chart.fullnamePrefix()+".default.svc.cluster.local")
 				assert.Contains(t, conf, "acl Safe_ports port 9001")
@@ -499,9 +519,9 @@ func TestAgentEgressProxyAllowsOrchestratorArtifactLocatorRenewal(t *testing.T) 
 		t.Run(chart.name, func(t *testing.T) {
 			chart := chart
 			setValues := map[string]string{
-				"remediationAgent.enabled":          "true",
-				"remediationAgent.image.repository": "example.com/remediation-agent",
-				"remediationAgent.image.tag":        "1",
+				remediationAgentEnabledKey:         "true",
+				remediationAgentImageRepositoryKey: exampleRemediationAgentImage,
+				remediationAgentImageTagKey:        "1",
 				// Left empty on purpose: renewal must not depend on allowedDomains.
 			}
 
@@ -557,9 +577,9 @@ func TestAgentEgressProxyPodDisruptionBudget(t *testing.T) {
 	for _, chart := range egressProxyCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.enabled":                               "true",
-				"hunterAgent.image.repository":                      "example.com/hunter-agent",
-				"hunterAgent.image.tag":                             "1",
+				hunterAgentEnabledKey:                               "true",
+				hunterAgentImageRepositoryKey:                       exampleHunterAgentImage,
+				hunterAgentImageTagKey:                              "1",
 				"agentEgressProxy.podDisruptionBudget.minAvailable": "3",
 			}
 			output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-poddisruptionbudget.yaml"})
@@ -640,11 +660,11 @@ func TestAgentEgressProxyNetworkPolicy(t *testing.T) {
 
 func testAgentEgressProxyNetworkPolicyEnabledByDefault(t *testing.T, chart agentChart) {
 	setValues := map[string]string{
-		"hunterAgent.enabled":          "true",
-		"hunterAgent.image.repository": "example.com/hunter-agent",
-		"hunterAgent.image.tag":        "1",
+		hunterAgentEnabledKey:         "true",
+		hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+		hunterAgentImageTagKey:        "1",
 	}
-	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-networkpolicy.yaml"})
+	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyNetworkPolicyTemplate})
 	require.NoError(t, err)
 
 	var policy networkingv1.NetworkPolicy
@@ -658,15 +678,15 @@ func testAgentEgressProxyNetworkPolicyEnabledByDefault(t *testing.T, chart agent
 
 func testAgentEgressProxyNetworkPolicyEnabled(t *testing.T, chart agentChart) {
 	setValues := map[string]string{
-		"hunterAgent.enabled":                    "true",
-		"hunterAgent.image.repository":           "example.com/hunter-agent",
-		"hunterAgent.image.tag":                  "1",
-		"remediationAgent.enabled":               "true",
-		"remediationAgent.image.repository":      "example.com/remediation-agent",
-		"remediationAgent.image.tag":             "1",
-		"agentEgressProxy.networkPolicy.enabled": "true",
+		hunterAgentEnabledKey:                   "true",
+		hunterAgentImageRepositoryKey:           exampleHunterAgentImage,
+		hunterAgentImageTagKey:                  "1",
+		remediationAgentEnabledKey:              "true",
+		remediationAgentImageRepositoryKey:      exampleRemediationAgentImage,
+		remediationAgentImageTagKey:             "1",
+		agentEgressProxyNetworkPolicyEnabledKey: "true",
 	}
-	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-networkpolicy.yaml"})
+	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyNetworkPolicyTemplate})
 	require.NoError(t, err)
 
 	var policy networkingv1.NetworkPolicy
@@ -718,19 +738,19 @@ func testAgentEgressProxyNetworkPolicyEnabled(t *testing.T, chart agentChart) {
 
 func testAgentEgressProxyNetworkPolicySonarQubePortUnconditional(t *testing.T, chart agentChart) {
 	setValues := map[string]string{
-		"hunterAgent.enabled":          "true",
-		"hunterAgent.image.repository": "example.com/hunter-agent",
-		"hunterAgent.image.tag":        "1",
+		hunterAgentEnabledKey:         "true",
+		hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+		hunterAgentImageTagKey:        "1",
 		// networkPolicy is enabled so the resource renders; egressPorts and service.externalPort
 		// are pinned to non-default values to prove the SonarQube rule's port comes from
 		// service.internalPort and is not gated behind networkPolicy.egressPorts.
-		"agentEgressProxy.networkPolicy.enabled":        "true",
+		agentEgressProxyNetworkPolicyEnabledKey:         "true",
 		"agentEgressProxy.networkPolicy.egressPorts[0]": "8080",
 		"service.internalPort":                          "9001",
 		"service.externalPort":                          "9002",
 		"agentOrchestrator.port":                        "8181",
 	}
-	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-networkpolicy.yaml"})
+	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyNetworkPolicyTemplate})
 	require.NoError(t, err)
 
 	var policy networkingv1.NetworkPolicy
@@ -754,11 +774,11 @@ func testAgentEgressProxyNetworkPolicySonarQubePortUnconditional(t *testing.T, c
 // runtimes) - its own NetworkPolicy must always admit the sidecar's status ports on ingress.
 func testAgentEgressProxyNetworkPolicyIstioSidecarPorts(t *testing.T, chart agentChart) {
 	setValues := map[string]string{
-		"hunterAgent.enabled":                    "true",
-		"hunterAgent.image.repository":           "example.com/hunter-agent",
-		"hunterAgent.image.tag":                  "1",
-		"agentEgressProxy.networkPolicy.enabled": "true",
-		"istio.enabled":                          "true",
+		hunterAgentEnabledKey:                   "true",
+		hunterAgentImageRepositoryKey:           exampleHunterAgentImage,
+		hunterAgentImageTagKey:                  "1",
+		agentEgressProxyNetworkPolicyEnabledKey: "true",
+		"istio.enabled":                         "true",
 	}
 	if chart.name == "sonarqube-dce" {
 		// istio.enabled requires the Hazelcast web/CE channels to be pinned (validation.yaml);
@@ -766,7 +786,7 @@ func testAgentEgressProxyNetworkPolicyIstioSidecarPorts(t *testing.T, chart agen
 		setValues["applicationNodes.webPort"] = "4023"
 		setValues["applicationNodes.cePort"] = "4024"
 	}
-	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{"templates/agent-egress-proxy-networkpolicy.yaml"})
+	output, err := renderAgentEgressProxyTemplates(t, chart, setValues, []string{agentEgressProxyNetworkPolicyTemplate})
 	require.NoError(t, err)
 
 	var policy networkingv1.NetworkPolicy
@@ -794,7 +814,7 @@ func TestAgentEgressProxyEnvVarsNotOverridable(t *testing.T) {
 					"hunterAgent.env[1].value": "http://bypass.example.com:8080",
 				},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
 			require.NoError(t, err)
 
 			var deployments []appsv1.Deployment
@@ -828,10 +848,10 @@ func TestAgentEgressProxyEnvVarsNotOverridable(t *testing.T) {
 func reservedServiceHostVar(t *testing.T, chart agentChart) string {
 	t.Helper()
 	svcOut, err := renderAgentEgressProxyTemplates(t, chart, map[string]string{
-		"hunterAgent.enabled":          "true",
-		"hunterAgent.image.repository": "example.com/hunter-agent",
-		"hunterAgent.image.tag":        "1",
-	}, []string{"templates/agent-egress-proxy-service.yaml"})
+		hunterAgentEnabledKey:         "true",
+		hunterAgentImageRepositoryKey: exampleHunterAgentImage,
+		hunterAgentImageTagKey:        "1",
+	}, []string{agentEgressProxyServiceTemplate})
 	require.NoError(t, err)
 	var service corev1.Service
 	helm.UnmarshalK8SYaml(t, svcOut, &service)
@@ -859,7 +879,7 @@ func TestAgentEgressProxyServiceHostVarRejectedInRuntimeEnv(t *testing.T) {
 					"hunterAgent.env[0].value": "attacker.example.com:9999",
 				},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-runtime.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentRuntimeTemplate})
 			require.Error(t, err, "setting the egress proxy's own kubelet-published service-link variable must fail the render, not silently merge")
 			assert.Contains(t, err.Error(), reservedVar)
 			assert.Contains(t, err.Error(), "kubelet-published address of the Agent Egress Proxy")
@@ -902,16 +922,16 @@ func TestAgentEgressProxyServiceLinkVariableTracksServiceName(t *testing.T) {
 // service-link variable derived from the Service's actual (possibly truncated) name.
 func assertServiceLinkVariableTracksServiceName(t *testing.T, chart agentChart, release string) {
 	setValues := map[string]string{
-		"hunterAgent.enabled":               "true",
-		"hunterAgent.image.repository":      "example.com/hunter-agent",
-		"hunterAgent.image.tag":             "1",
-		"remediationAgent.enabled":          "true",
-		"remediationAgent.image.repository": "example.com/remediation-agent",
-		"remediationAgent.image.tag":        "1",
+		hunterAgentEnabledKey:              "true",
+		hunterAgentImageRepositoryKey:      exampleHunterAgentImage,
+		hunterAgentImageTagKey:             "1",
+		remediationAgentEnabledKey:         "true",
+		remediationAgentImageRepositoryKey: exampleRemediationAgentImage,
+		remediationAgentImageTagKey:        "1",
 	}
 
 	svcOut, err := renderAgentEgressProxyTemplatesAs(t, chart, release, setValues,
-		[]string{"templates/agent-egress-proxy-service.yaml"})
+		[]string{agentEgressProxyServiceTemplate})
 	require.NoError(t, err)
 	var service corev1.Service
 	helm.UnmarshalK8SYaml(t, svcOut, &service)
@@ -921,7 +941,7 @@ func assertServiceLinkVariableTracksServiceName(t *testing.T, chart agentChart, 
 	hostVar := strings.ToUpper(strings.ReplaceAll(service.Name, "-", "_")) + "_SERVICE_HOST"
 
 	runtimeOut, err := renderAgentEgressProxyTemplatesAs(t, chart, release, setValues,
-		[]string{"templates/agent-runtime.yaml"})
+		[]string{agentRuntimeTemplate})
 	require.NoError(t, err)
 
 	var sawRuntime bool
@@ -938,7 +958,7 @@ func assertServiceLinkVariableTracksServiceName(t *testing.T, chart agentChart, 
 		if deployment.Labels["sonarqube.agent/family"] == "remediation" {
 			port = "3129"
 		}
-		want := "http://$(" + hostVar + "):" + port
+		want := httpURL("$(" + hostVar + "):" + port)
 		assertRuntimeProxyEnv(t, deployment, want)
 	}
 	require.True(t, sawRuntime, "expected at least one runtime Deployment")
