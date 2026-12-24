@@ -11,9 +11,32 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+// Fixture names, template paths, values keys and sample credentials repeated across the Azure and
+// GCS storage tests in this file, kept in one place so changing one of them doesn't require
+// touching every test case that references it.
+const (
+	vortexEnabledFixture                        = "vortex-enabled.yaml"
+	vortexSecretTemplate                        = "templates/vortex-secret.yaml"
+	vortexStorageTypeKey                        = "vortexAnalysis.storage.type"
+	vortexStorageAzureContainerKey              = "vortexAnalysis.storage.azure.container"
+	vortexStorageAzureConnectionStringKey       = "vortexAnalysis.storage.azure.connectionString"
+	orchestratorStorageTypeKey                  = "agentOrchestrator.storage.type"
+	orchestratorStorageBucketKey                = "agentOrchestrator.storage.bucket"
+	orchestratorStorageAzureContainerKey        = "agentOrchestrator.storage.azure.container"
+	orchestratorStorageAzureConnectionStringKey = "agentOrchestrator.storage.azure.connectionString"
+	orchestratorStorageExistingSecretKey        = "agentOrchestrator.storage.existingSecret"
+	agentOrchestratorSecretTemplate             = "templates/agent-orchestrator-secret.yaml"
+	devStorageConnectionString                  = "UseDevelopmentStorage=true"
+	agentJobsContainer                          = "agent-jobs"
+	gcsProjectID                                = "my-project"
+	gcsCredentialsJSON                          = "service-account-key"
+	mySecretName                                = "my-secret"
+	noChartManagedSecretMsg                     = "no chart-managed Secret is rendered when existingSecret is set"
+)
+
 func renderVortexDeploymentFromFixture(t *testing.T, chart agentChart, setValues map[string]string) (appsv1.Deployment, error) {
 	t.Helper()
-	return renderDeployment(t, chart, "vortex-enabled.yaml", "templates/vortex.yaml", setValues)
+	return renderDeployment(t, chart, vortexEnabledFixture, "templates/vortex.yaml", setValues)
 }
 
 func renderStorageSecret(t *testing.T, chart agentChart, fixture, template string, setValues map[string]string) corev1.Secret {
@@ -45,14 +68,14 @@ func assertSecretEnv(t *testing.T, container corev1.Container, name, secretName 
 func TestVortexAzureAndGCSNeedNoRegion(t *testing.T) {
 	cases := map[string]map[string]string{
 		"AZURE without region and bucket": {
-			"vortexAnalysis.storage.type":                   "AZURE",
-			"vortexAnalysis.storage.region":                 "",
-			"vortexAnalysis.storage.bucket":                 "",
-			"vortexAnalysis.storage.azure.container":        "ctx",
-			"vortexAnalysis.storage.azure.connectionString": "cs",
+			vortexStorageTypeKey:                  "AZURE",
+			"vortexAnalysis.storage.region":       "",
+			"vortexAnalysis.storage.bucket":       "",
+			vortexStorageAzureContainerKey:        "ctx",
+			vortexStorageAzureConnectionStringKey: "cs",
 		},
 		"GCS without region": {
-			"vortexAnalysis.storage.type":   "GCS",
+			vortexStorageTypeKey:            "GCS",
 			"vortexAnalysis.storage.region": "",
 		},
 	}
@@ -72,7 +95,7 @@ func TestVortexGCSStillRequiresBucket(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderVortexDeploymentFromFixture(t, chart, map[string]string{
-				"vortexAnalysis.storage.type":   "GCS",
+				vortexStorageTypeKey:            "GCS",
 				"vortexAnalysis.storage.bucket": "",
 			})
 			require.Error(t, err)
@@ -83,9 +106,9 @@ func TestVortexGCSStillRequiresBucket(t *testing.T) {
 
 func TestVortexAzureStorage(t *testing.T) {
 	setValues := map[string]string{
-		"vortexAnalysis.storage.type":                   "AZURE",
-		"vortexAnalysis.storage.azure.container":        "analysis-context",
-		"vortexAnalysis.storage.azure.connectionString": "UseDevelopmentStorage=true",
+		vortexStorageTypeKey:                  "AZURE",
+		vortexStorageAzureContainerKey:        "analysis-context",
+		vortexStorageAzureConnectionStringKey: devStorageConnectionString,
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
@@ -99,8 +122,8 @@ func TestVortexAzureStorage(t *testing.T) {
 			assert.Nil(t, findEnvByName(container, "SONAR_AGENTIC_STORAGE_ACCESS_KEY"), "S3 keys are not wired for AZURE")
 			assert.Nil(t, findEnvByName(container, "SONAR_AGENTIC_STORAGE_GCS_PROJECT_ID"))
 
-			secret := renderStorageSecret(t, chart, "vortex-enabled.yaml", "templates/vortex-secret.yaml", setValues)
-			assert.Equal(t, "UseDevelopmentStorage=true", string(secret.Data["SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING"]))
+			secret := renderStorageSecret(t, chart, vortexEnabledFixture, vortexSecretTemplate, setValues)
+			assert.Equal(t, devStorageConnectionString, string(secret.Data["SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING"]))
 			assert.NotContains(t, secret.Data, "SONAR_AGENTIC_STORAGE_ACCESS_KEY")
 		})
 	}
@@ -108,9 +131,9 @@ func TestVortexAzureStorage(t *testing.T) {
 
 func TestVortexGCSStorage(t *testing.T) {
 	setValues := map[string]string{
-		"vortexAnalysis.storage.type":                "GCS",
-		"vortexAnalysis.storage.gcs.projectId":       "my-project",
-		"vortexAnalysis.storage.gcs.credentialsJson": "service-account-key",
+		vortexStorageTypeKey:                         "GCS",
+		"vortexAnalysis.storage.gcs.projectId":       gcsProjectID,
+		"vortexAnalysis.storage.gcs.credentialsJson": gcsCredentialsJSON,
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
@@ -118,11 +141,11 @@ func TestVortexGCSStorage(t *testing.T) {
 			require.NoError(t, err)
 			container := deployment.Spec.Template.Spec.Containers[0]
 
-			assert.Equal(t, "my-project", findEnvByName(container, "SONAR_AGENTIC_STORAGE_GCS_PROJECT_ID").Value)
+			assert.Equal(t, gcsProjectID, findEnvByName(container, "SONAR_AGENTIC_STORAGE_GCS_PROJECT_ID").Value)
 			assertSecretEnv(t, container, "SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON", chart.fullnamePrefix()+vortexFullnameSuffix)
 
-			secret := renderStorageSecret(t, chart, "vortex-enabled.yaml", "templates/vortex-secret.yaml", setValues)
-			assert.Equal(t, "service-account-key", string(secret.Data["SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON"]))
+			secret := renderStorageSecret(t, chart, vortexEnabledFixture, vortexSecretTemplate, setValues)
+			assert.Equal(t, gcsCredentialsJSON, string(secret.Data["SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON"]))
 		})
 	}
 }
@@ -132,7 +155,7 @@ func TestVortexGCSStorage(t *testing.T) {
 func TestVortexGCSWithoutCredentialsUsesApplicationDefaults(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment, err := renderVortexDeploymentFromFixture(t, chart, map[string]string{"vortexAnalysis.storage.type": "GCS"})
+			deployment, err := renderVortexDeploymentFromFixture(t, chart, map[string]string{vortexStorageTypeKey: "GCS"})
 			require.NoError(t, err)
 			container := deployment.Spec.Template.Spec.Containers[0]
 			assert.Nil(t, findEnvByName(container, "SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON"))
@@ -142,21 +165,21 @@ func TestVortexGCSWithoutCredentialsUsesApplicationDefaults(t *testing.T) {
 
 func TestAgentOrchestratorAzureStorage(t *testing.T) {
 	setValues := map[string]string{
-		"agentOrchestrator.storage.type":                   "AZURE",
-		"agentOrchestrator.storage.azure.container":        "agent-jobs",
-		"agentOrchestrator.storage.azure.connectionString": "UseDevelopmentStorage=true",
+		orchestratorStorageTypeKey:                  "AZURE",
+		orchestratorStorageAzureContainerKey:        agentJobsContainer,
+		orchestratorStorageAzureConnectionStringKey: devStorageConnectionString,
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			container := renderAgentOrchestrator(t, chart, setValues).Spec.Template.Spec.Containers[0]
 
 			assert.Equal(t, "AZURE", findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_TYPE").Value)
-			assert.Equal(t, "agent-jobs", findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONTAINER").Value)
+			assert.Equal(t, agentJobsContainer, findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONTAINER").Value)
 			assertSecretEnv(t, container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING", chart.fullnamePrefix()+"-agent-orchestrator")
 			assert.Nil(t, findEnvByName(container, "AGENTIC_STORAGE_ACCESS_KEY"), "S3 keys are not wired for AZURE")
 
-			secret := renderStorageSecret(t, chart, "agent-orchestrator-enabled.yaml", "templates/agent-orchestrator-secret.yaml", setValues)
-			assert.Equal(t, "UseDevelopmentStorage=true", string(secret.Data["SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING"]))
+			secret := renderStorageSecret(t, chart, "agent-orchestrator-enabled.yaml", agentOrchestratorSecretTemplate, setValues)
+			assert.Equal(t, devStorageConnectionString, string(secret.Data["SONAR_AGENTIC_ORCHESTRATOR_STORAGE_AZURE_CONNECTION_STRING"]))
 		})
 	}
 }
@@ -165,9 +188,9 @@ func TestAgentOrchestratorAzureStorage(t *testing.T) {
 // chart renders no Secret of its own for it.
 func TestAgentOrchestratorAzureStorageExistingSecret(t *testing.T) {
 	setValues := map[string]string{
-		"agentOrchestrator.storage.type":            "AZURE",
-		"agentOrchestrator.storage.azure.container": "agent-jobs",
-		"agentOrchestrator.storage.existingSecret":  "my-azure-secret",
+		orchestratorStorageTypeKey:           "AZURE",
+		orchestratorStorageAzureContainerKey: agentJobsContainer,
+		orchestratorStorageExistingSecretKey: "my-azure-secret",
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
@@ -180,8 +203,8 @@ func TestAgentOrchestratorAzureStorageExistingSecret(t *testing.T) {
 				ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-enabled.yaml"},
 				SetValues:   setValues,
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator-secret.yaml"})
-			require.Error(t, err, "no chart-managed Secret is rendered when existingSecret is set")
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorSecretTemplate})
+			require.Error(t, err, noChartManagedSecretMsg)
 		})
 	}
 }
@@ -191,21 +214,21 @@ func TestAgentOrchestratorGCSStorage(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("service account key", func(t *testing.T) {
 				setValues := map[string]string{
-					"agentOrchestrator.storage.type":                "GCS",
-					"agentOrchestrator.storage.bucket":              "agent-jobs",
-					"agentOrchestrator.storage.gcs.projectId":       "my-project",
-					"agentOrchestrator.storage.gcs.credentialsJson": "service-account-key",
+					orchestratorStorageTypeKey:                      "GCS",
+					orchestratorStorageBucketKey:                    agentJobsContainer,
+					"agentOrchestrator.storage.gcs.projectId":       gcsProjectID,
+					"agentOrchestrator.storage.gcs.credentialsJson": gcsCredentialsJSON,
 				}
 				container := renderAgentOrchestrator(t, chart, setValues).Spec.Template.Spec.Containers[0]
-				assert.Equal(t, "my-project", findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_PROJECT_ID").Value)
+				assert.Equal(t, gcsProjectID, findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_PROJECT_ID").Value)
 				assertSecretEnv(t, container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON", chart.fullnamePrefix()+"-agent-orchestrator")
 
-				secret := renderStorageSecret(t, chart, "agent-orchestrator-enabled.yaml", "templates/agent-orchestrator-secret.yaml", setValues)
-				assert.Equal(t, "service-account-key", string(secret.Data["SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON"]))
+				secret := renderStorageSecret(t, chart, "agent-orchestrator-enabled.yaml", agentOrchestratorSecretTemplate, setValues)
+				assert.Equal(t, gcsCredentialsJSON, string(secret.Data["SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON"]))
 			})
 			t.Run("application default credentials", func(t *testing.T) {
 				container := renderAgentOrchestrator(t, chart, map[string]string{
-					"agentOrchestrator.storage.type": "GCS",
+					orchestratorStorageTypeKey: "GCS",
 				}).Spec.Template.Spec.Containers[0]
 				assert.Nil(t, findEnvByName(container, "SONAR_AGENTIC_ORCHESTRATOR_STORAGE_GCS_CREDENTIALS_JSON"))
 			})
@@ -245,17 +268,17 @@ func TestAgentOrchestratorAzureRequiresContainerNotBucket(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderAgentOrchestratorDeployment(t, chart, map[string]string{
-				"agentOrchestrator.storage.type":                   "AZURE",
-				"agentOrchestrator.storage.bucket":                 "",
-				"agentOrchestrator.storage.azure.container":        "agent-jobs",
-				"agentOrchestrator.storage.azure.connectionString": "cs",
+				orchestratorStorageTypeKey:                  "AZURE",
+				orchestratorStorageBucketKey:                "",
+				orchestratorStorageAzureContainerKey:        agentJobsContainer,
+				orchestratorStorageAzureConnectionStringKey: "cs",
 			})
 			require.NoError(t, err)
 
 			_, err = renderAgentOrchestratorDeployment(t, chart, map[string]string{
-				"agentOrchestrator.storage.type":                   "AZURE",
-				"agentOrchestrator.storage.azure.container":        "",
-				"agentOrchestrator.storage.azure.connectionString": "cs",
+				orchestratorStorageTypeKey:                  "AZURE",
+				orchestratorStorageAzureContainerKey:        "",
+				orchestratorStorageAzureConnectionStringKey: "cs",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "agentOrchestrator.storage.azure.container is not set")
@@ -267,9 +290,9 @@ func TestVortexAzureRequiresContainer(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderVortexDeploymentFromFixture(t, chart, map[string]string{
-				"vortexAnalysis.storage.type":                   "AZURE",
-				"vortexAnalysis.storage.azure.container":        "",
-				"vortexAnalysis.storage.azure.connectionString": "cs",
+				vortexStorageTypeKey:                  "AZURE",
+				vortexStorageAzureContainerKey:        "",
+				vortexStorageAzureConnectionStringKey: "cs",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "vortexAnalysis.storage.azure.container is not set")
@@ -288,8 +311,8 @@ func TestAzureRequiresConnectionStringOrExistingSecret(t *testing.T) {
 		"vortex": {
 			prefix: "vortexAnalysis.storage",
 			base: map[string]string{
-				"vortexAnalysis.storage.type":            "AZURE",
-				"vortexAnalysis.storage.azure.container": "ctx",
+				vortexStorageTypeKey:           "AZURE",
+				vortexStorageAzureContainerKey: "ctx",
 			},
 			render: func(t *testing.T, chart agentChart, setValues map[string]string) error {
 				_, err := renderVortexDeploymentFromFixture(t, chart, setValues)
@@ -299,8 +322,8 @@ func TestAzureRequiresConnectionStringOrExistingSecret(t *testing.T) {
 		"orchestrator": {
 			prefix: "agentOrchestrator.storage",
 			base: map[string]string{
-				"agentOrchestrator.storage.type":            "AZURE",
-				"agentOrchestrator.storage.azure.container": "jobs",
+				orchestratorStorageTypeKey:           "AZURE",
+				orchestratorStorageAzureContainerKey: "jobs",
 			},
 			render: func(t *testing.T, chart agentChart, setValues map[string]string) error {
 				_, err := renderAgentOrchestratorDeployment(t, chart, setValues)
@@ -335,13 +358,13 @@ func TestVortexExistingSecretForAzureAndGCS(t *testing.T) {
 	}{
 		"AZURE": {
 			setValues: map[string]string{
-				"vortexAnalysis.storage.type":            "AZURE",
-				"vortexAnalysis.storage.azure.container": "ctx",
+				vortexStorageTypeKey:           "AZURE",
+				vortexStorageAzureContainerKey: "ctx",
 			},
 			envName: "SONAR_AGENTIC_STORAGE_AZURE_CONNECTION_STRING",
 		},
 		"GCS": {
-			setValues: map[string]string{"vortexAnalysis.storage.type": "GCS"},
+			setValues: map[string]string{vortexStorageTypeKey: "GCS"},
 			envName:   "SONAR_AGENTIC_STORAGE_GCS_CREDENTIALS_JSON",
 		},
 	}
@@ -349,18 +372,18 @@ func TestVortexExistingSecretForAzureAndGCS(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for name, tc := range cases {
 				t.Run(name, func(t *testing.T) {
-					tc.setValues["vortexAnalysis.storage.existingSecret"] = "my-secret"
+					tc.setValues["vortexAnalysis.storage.existingSecret"] = mySecretName
 					deployment, err := renderVortexDeploymentFromFixture(t, chart, tc.setValues)
 					require.NoError(t, err)
-					assertSecretEnv(t, deployment.Spec.Template.Spec.Containers[0], tc.envName, "my-secret")
+					assertSecretEnv(t, deployment.Spec.Template.Spec.Containers[0], tc.envName, mySecretName)
 
 					opts := &helm.Options{
 						Logger:      logger.Discard,
 						ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
 						SetValues:   tc.setValues,
 					}
-					_, err = helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex-secret.yaml"})
-					require.Error(t, err, "no chart-managed Secret is rendered when existingSecret is set")
+					_, err = helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexSecretTemplate})
+					require.Error(t, err, noChartManagedSecretMsg)
 				})
 			}
 		})
@@ -369,9 +392,9 @@ func TestVortexExistingSecretForAzureAndGCS(t *testing.T) {
 
 func TestAgentOrchestratorGCSExistingSecret(t *testing.T) {
 	setValues := map[string]string{
-		"agentOrchestrator.storage.type":           "GCS",
-		"agentOrchestrator.storage.bucket":         "agent-jobs",
-		"agentOrchestrator.storage.existingSecret": "my-gcs-secret",
+		orchestratorStorageTypeKey:           "GCS",
+		orchestratorStorageBucketKey:         agentJobsContainer,
+		orchestratorStorageExistingSecretKey: "my-gcs-secret",
 	}
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
@@ -383,8 +406,8 @@ func TestAgentOrchestratorGCSExistingSecret(t *testing.T) {
 				ValuesFiles: []string{chart.valuesDir + "/agent-orchestrator-enabled.yaml"},
 				SetValues:   setValues,
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator-secret.yaml"})
-			require.Error(t, err, "no chart-managed Secret is rendered when existingSecret is set")
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorSecretTemplate})
+			require.Error(t, err, noChartManagedSecretMsg)
 		})
 	}
 }
@@ -393,8 +416,8 @@ func TestAgentOrchestratorGCSStillRequiresBucket(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderAgentOrchestratorDeployment(t, chart, map[string]string{
-				"agentOrchestrator.storage.type":   "GCS",
-				"agentOrchestrator.storage.bucket": "",
+				orchestratorStorageTypeKey:   "GCS",
+				orchestratorStorageBucketKey: "",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "agentOrchestrator.storage.bucket is not set")
@@ -409,9 +432,9 @@ func TestFilesystemAndNFSWithExistingSecretInjectNoS3Keys(t *testing.T) {
 			for _, storageType := range []string{"FILESYSTEM", "NFS"} {
 				t.Run(storageType, func(t *testing.T) {
 					vortex, err := renderVortexDeploymentFromFixture(t, chart, map[string]string{
-						"vortexAnalysis.storage.type":               storageType,
+						vortexStorageTypeKey:                        storageType,
 						"vortexAnalysis.storage.filesystem.baseDir": "/data",
-						"vortexAnalysis.storage.existingSecret":     "my-secret",
+						"vortexAnalysis.storage.existingSecret":     mySecretName,
 					})
 					require.NoError(t, err)
 					for _, name := range []string{"SONAR_AGENTIC_STORAGE_ACCESS_KEY", "SONAR_AGENTIC_STORAGE_SECRET_KEY"} {
@@ -419,9 +442,9 @@ func TestFilesystemAndNFSWithExistingSecretInjectNoS3Keys(t *testing.T) {
 					}
 
 					orchestrator, err := renderAgentOrchestratorDeployment(t, chart, map[string]string{
-						"agentOrchestrator.storage.type":               storageType,
+						orchestratorStorageTypeKey:                     storageType,
 						"agentOrchestrator.storage.filesystem.baseDir": "/data",
-						"agentOrchestrator.storage.existingSecret":     "my-secret",
+						orchestratorStorageExistingSecretKey:           mySecretName,
 					})
 					require.NoError(t, err)
 					for _, name := range []string{"AGENTIC_STORAGE_ACCESS_KEY", "AGENTIC_STORAGE_SECRET_KEY"} {

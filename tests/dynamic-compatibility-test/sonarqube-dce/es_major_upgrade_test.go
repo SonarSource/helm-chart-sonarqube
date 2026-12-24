@@ -27,6 +27,15 @@ const (
 	esMajorFromChartRef  = "sonarqube/sonarqube-dce"
 	esMajorFromChartVer  = "2026.1.5"
 	esMajorUpgradeFail   = "Elasticsearch major upgrade is not a rolling update"
+	dceChartName         = "sonarqube-dce"
+	helmWaitFlag         = "--wait"
+	helmTimeoutFlag      = "--timeout"
+	// statusEndpointScheme is the scheme used to reach a pod's
+	// /api/system/status endpoint through the port-forwarded tunnel. The
+	// tunnel terminates on the pod's plain HTTP listener, so this
+	// intentionally stays cleartext rather than asserting a scheme the
+	// target never serves.
+	statusEndpointScheme = "http://" // NOSONAR
 )
 
 func TestDCEEsMajorUpgrade(t *testing.T) {
@@ -34,8 +43,8 @@ func TestDCEEsMajorUpgrade(t *testing.T) {
 		t.Skip("set SONARQUBE_ES_MAJOR_E2E=1 to run against a kind cluster")
 	}
 
-	namespaceName := utils.NamespaceFor("sonarqube-dce")
-	releaseName := "sonarqube-dce"
+	namespaceName := utils.NamespaceFor(dceChartName)
+	releaseName := dceChartName
 	helmChartPath := dceChartPath()
 	existingKubectlOptions := k8s.NewKubectlOptions("", "", "default")
 	k8s.CreateNamespace(t, existingKubectlOptions, namespaceName)
@@ -53,7 +62,7 @@ func TestDCEEsMajorUpgrade(t *testing.T) {
 		SetValues:      installValues,
 		KubectlOptions: kubectlOptions,
 		ExtraArgs: map[string][]string{
-			"install": {"--version", esMajorFromChartVer, "--wait", "--timeout", "25m"},
+			"install": {"--version", esMajorFromChartVer, helmWaitFlag, helmTimeoutFlag, "25m"},
 		},
 	}
 	helm.Install(t, installOpts, esMajorFromChartRef, releaseName)
@@ -64,7 +73,7 @@ func TestDCEEsMajorUpgrade(t *testing.T) {
 		SetValues:      esMajorUpgradeValues(),
 		KubectlOptions: kubectlOptions,
 		ExtraArgs: map[string][]string{
-			"upgrade": {"--timeout", "5m"},
+			"upgrade": {helmTimeoutFlag, "5m"},
 		},
 	}
 	err = helm.UpgradeE(t, upgradeOpts, helmChartPath, releaseName)
@@ -79,13 +88,13 @@ func TestDCEEsMajorUpgrade(t *testing.T) {
 		SetValues:      scaleDownValues,
 		KubectlOptions: kubectlOptions,
 		ExtraArgs: map[string][]string{
-			"upgrade": {"--version", esMajorFromChartVer, "--wait", "--timeout", "10m"},
+			"upgrade": {"--version", esMajorFromChartVer, helmWaitFlag, helmTimeoutFlag, "10m"},
 		},
 	}
 	helm.Upgrade(t, scaleDownOpts, esMajorFromChartRef, releaseName)
 	waitSearchReplicas(t, kubectlOptions, 0)
 
-	upgradeOpts.ExtraArgs["upgrade"] = []string{"--wait", "--timeout", "25m"}
+	upgradeOpts.ExtraArgs["upgrade"] = []string{helmWaitFlag, helmTimeoutFlag, "25m"}
 	helm.Upgrade(t, upgradeOpts, helmChartPath, releaseName)
 	waitSearchReplicas(t, kubectlOptions, 3)
 	assertSearchImageContains(t, kubectlOptions, "2026.5")
@@ -100,7 +109,7 @@ func TestDCEEsMajorUpgrade(t *testing.T) {
 
 func dceChartPath() string {
 	_, thisFile, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "charts", "sonarqube-dce")
+	return filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "charts", dceChartName)
 }
 
 func esMajorUpgradeValues() map[string]string {
@@ -194,7 +203,7 @@ func assertAppResponds(t *testing.T, kubectlOptions *k8s.KubectlOptions, release
 	defer tunnel.Close()
 	tunnel.ForwardPort(t)
 
-	endpoint := fmt.Sprintf("http://%s/api/system/status", tunnel.Endpoint())
+	endpoint := fmt.Sprintf(statusEndpointScheme+"%s/api/system/status", tunnel.Endpoint())
 	http_helper.HttpGetWithRetryWithCustomValidation(
 		t,
 		endpoint,

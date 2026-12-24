@@ -16,19 +16,34 @@ import (
 // tests reuse the scaledObject struct and vortexDeployment/renderVortex helpers from
 // agent_autoscaling_test.go and vortex_test.go.
 
+const (
+	vortexAutoscalingEnabledKey       = "vortexAnalysis.autoscaling.enabled"
+	vortexStrategyTypeKey             = "vortexAnalysis.strategy.type"
+	agentKedaAssumeInstalledKey       = "agentKeda.assumeInstalled"
+	vortexMinReplicasKey              = "vortexAnalysis.autoscaling.minReplicas"
+	vortexPollingIntervalKey          = "vortexAnalysis.autoscaling.pollingInterval"
+	vortexTargetConcurrentRequestsKey = "vortexAnalysis.autoscaling.targetConcurrentRequests"
+	vortexAggregateAcrossReplicasKey  = "vortexAnalysis.autoscaling.aggregateAcrossReplicas"
+	vortexWindowSecondsKey            = "vortexAnalysis.autoscaling.windowSeconds"
+
+	vortexAutoscalingFixture  = "vortex-autoscaling.yaml"
+	vortexScaledObjectFixture = "vortex-scaledobject.yaml"
+	vortexTemplatePath        = "templates/vortex.yaml"
+)
+
 func renderVortexScaledObject(t *testing.T, chart agentChart, setValues map[string]string) (scaledObject, error) {
 	t.Helper()
 	base := map[string]string{
-		"vortexAnalysis.autoscaling.enabled": "true",
-		"vortexAnalysis.strategy.type":       "RollingUpdate",
-		"agentKeda.assumeInstalled":  "true",
+		vortexAutoscalingEnabledKey: "true",
+		vortexStrategyTypeKey:       "RollingUpdate",
+		agentKedaAssumeInstalledKey: "true",
 	}
 	for k, v := range setValues {
 		base[k] = v
 	}
 	opts := &helm.Options{
 		Logger:      logger.Discard,
-		ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+		ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 		SetValues:   base,
 	}
 	output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex-scaledobject.yaml"})
@@ -41,13 +56,13 @@ func renderVortexScaledObject(t *testing.T, chart agentChart, setValues map[stri
 }
 
 func renderVortexDeploymentWithValues(t *testing.T, chart agentChart, setValues map[string]string, extraArgs ...string) (appsv1.Deployment, error) {
-	return renderDeployment(t, chart, "vortex-autoscaling.yaml", "templates/vortex.yaml", setValues, extraArgs...)
+	return renderDeployment(t, chart, vortexAutoscalingFixture, vortexTemplatePath, setValues, extraArgs...)
 }
 
 func TestVortexScaledObjectNotRenderedByDefault(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			assertTemplateNotRendered(t, chart, "vortex-enabled.yaml", nil, "vortex-scaledobject.yaml")
+			assertTemplateNotRendered(t, chart, vortexEnabledFixture, nil, vortexScaledObjectFixture)
 		})
 	}
 }
@@ -56,9 +71,9 @@ func TestVortexScaledObjectNotRenderedWhenVortexDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			assertTemplateNotRendered(t, chart, "vortex-disabled.yaml", map[string]string{
-				"vortexAnalysis.autoscaling.enabled": "true",
-				"agentKeda.assumeInstalled":  "true",
-			}, "vortex-scaledobject.yaml")
+				vortexAutoscalingEnabledKey: "true",
+				agentKedaAssumeInstalledKey: "true",
+			}, vortexScaledObjectFixture)
 		})
 	}
 }
@@ -66,8 +81,8 @@ func TestVortexScaledObjectNotRenderedWhenVortexDisabled(t *testing.T) {
 func TestVortexScaledObjectNotRenderedWhenAutoscalingDisabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			assertTemplateNotRendered(t, chart, "vortex-autoscaling.yaml",
-				map[string]string{"vortexAnalysis.autoscaling.enabled": "false"}, "vortex-scaledobject.yaml")
+			assertTemplateNotRendered(t, chart, vortexAutoscalingFixture,
+				map[string]string{vortexAutoscalingEnabledKey: "false"}, vortexScaledObjectFixture)
 		})
 	}
 }
@@ -76,11 +91,11 @@ func TestVortexScaledObjectRendersWhenEnabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			so, err := renderVortexScaledObject(t, chart, map[string]string{
-				"vortexAnalysis.autoscaling.minReplicas":                   "3",
+				vortexMinReplicasKey:                                       "3",
 				"vortexAnalysis.autoscaling.maxReplicas":                   "7",
-				"vortexAnalysis.autoscaling.pollingInterval":               "20",
+				vortexPollingIntervalKey:                                   "20",
 				"vortexAnalysis.autoscaling.scaleDownStabilizationSeconds": "1200",
-				"vortexAnalysis.autoscaling.targetConcurrentRequests":      "12",
+				vortexTargetConcurrentRequestsKey:                          "12",
 			})
 			require.NoError(t, err)
 
@@ -124,7 +139,7 @@ func TestVortexScaledObjectAcceptsFractionalTargetConcurrentRequests(t *testing.
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			so, err := renderVortexScaledObject(t, chart, map[string]string{
-				"vortexAnalysis.autoscaling.targetConcurrentRequests": "1.5",
+				vortexTargetConcurrentRequestsKey: "1.5",
 			})
 			require.NoError(t, err)
 
@@ -148,7 +163,7 @@ func TestVortexScaledObjectRejectsNonNumericTargetConcurrentRequests(t *testing.
 			for _, bad := range []string{"NaN", "Inf", "abc"} {
 				t.Run(bad, func(t *testing.T) {
 					_, err := renderVortexScaledObject(t, chart, map[string]string{
-						"vortexAnalysis.autoscaling.targetConcurrentRequests": bad,
+						vortexTargetConcurrentRequestsKey: bad,
 					})
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), "don't meet the specifications")
@@ -194,7 +209,9 @@ func TestVortexScaledObjectTriggerURLIsFQDN(t *testing.T) {
 			require.Len(t, so.Spec.Triggers, 1)
 			url := so.Spec.Triggers[0].Metadata["url"]
 			expectedHost := chart.fullnamePrefix() + vortexFullnameSuffix + ".default.svc.cluster.local"
-			assert.Equal(t, "http://"+expectedHost+":8080/metrics/max-concurrent-requests", url)
+			// The chart deliberately wires KEDA's scrape over plain HTTP: the target is an
+			// in-cluster Service FQDN, never reachable from outside the cluster network.
+			assert.Equal(t, "http://"+expectedHost+":8080/metrics/max-concurrent-requests", url) // NOSONAR
 		})
 	}
 }
@@ -212,7 +229,8 @@ func TestVortexScaledObjectTriggerURLTracksCustomPort(t *testing.T) {
 			require.Len(t, so.Spec.Triggers, 1)
 			url := so.Spec.Triggers[0].Metadata["url"]
 			expectedHost := chart.fullnamePrefix() + vortexFullnameSuffix + ".default.svc.cluster.local"
-			assert.Equal(t, "http://"+expectedHost+":9090/metrics/max-concurrent-requests", url)
+			// Same in-cluster-only target as TestVortexScaledObjectTriggerURLIsFQDN above.
+			assert.Equal(t, "http://"+expectedHost+":9090/metrics/max-concurrent-requests", url) // NOSONAR
 		})
 	}
 }
@@ -260,8 +278,8 @@ func TestVortexScaledObjectAggregationOptOut(t *testing.T) {
 			// minReplicas must be pinned to 1 alongside the opt-out: validation now requires
 			// exactly 1 (not just the default minReplicas: 3) whenever aggregation is disabled.
 			so, err := renderVortexScaledObject(t, chart, map[string]string{
-				"vortexAnalysis.autoscaling.aggregateAcrossReplicas": "false",
-				"vortexAnalysis.autoscaling.minReplicas":             "1",
+				vortexAggregateAcrossReplicasKey: "false",
+				vortexMinReplicasKey:             "1",
 			})
 			require.NoError(t, err)
 
@@ -312,7 +330,7 @@ func TestVortexReplicasRenderedWhenAutoscalingDisabledEvenIfManageReplicasFalse(
 		t.Run(chart.name, func(t *testing.T) {
 			assertReplicasRenderedWhenAutoscalingDisabled(t, func() (appsv1.Deployment, error) {
 				return renderVortexDeploymentWithValues(t, chart, map[string]string{
-					"vortexAnalysis.autoscaling.enabled":        "false",
+					vortexAutoscalingEnabledKey:                 "false",
 					"vortexAnalysis.autoscaling.manageReplicas": "false",
 				})
 			})
@@ -328,7 +346,7 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("present when autoscaling enabled", func(t *testing.T) {
-				deployment := vortexDeployment(t, chart, "vortex-autoscaling.yaml")
+				deployment := vortexDeployment(t, chart, vortexAutoscalingFixture)
 				env := vortexContainerEnv(deployment.Spec.Template.Spec.Containers[0])
 				window, ok := env["METRICS_CONCURRENT_REQUESTS_WINDOW_SECONDS"]
 				require.True(t, ok, "windowSeconds defaults to 30, so the env var must be set once autoscaling is on")
@@ -339,7 +357,7 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 			// defaults to a non-empty 30, so gating on it alone would pin every Vortex pod to
 			// this env var even on an install that never opts into autoscaling.
 			t.Run("absent when autoscaling disabled", func(t *testing.T) {
-				deployment := vortexDeployment(t, chart, "vortex-enabled.yaml")
+				deployment := vortexDeployment(t, chart, vortexEnabledFixture)
 				_, ok := vortexContainerEnv(deployment.Spec.Template.Spec.Containers[0])["METRICS_CONCURRENT_REQUESTS_WINDOW_SECONDS"]
 				assert.False(t, ok, "vortex-enabled.yaml has autoscaling disabled by default")
 			})
@@ -347,10 +365,10 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 			t.Run("absent when blank", func(t *testing.T) {
 				opts := &helm.Options{
 					Logger:      logger.Discard,
-					ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
-					SetValues:   map[string]string{"vortexAnalysis.autoscaling.windowSeconds": ""},
+					ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
+					SetValues:   map[string]string{vortexWindowSecondsKey: ""},
 				}
-				output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+				output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 				require.NoError(t, err)
 				var d appsv1.Deployment
 				helm.UnmarshalK8SYaml(t, output, &d)
@@ -361,7 +379,7 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 			t.Run("overridable via vortexAnalysis.env", func(t *testing.T) {
 				opts := &helm.Options{
 					Logger:      logger.Discard,
-					ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
+					ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
 					SetValues: map[string]string{
 						"vortexAnalysis.env[0].name": "METRICS_CONCURRENT_REQUESTS_WINDOW_SECONDS",
 					},
@@ -371,7 +389,7 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 						"vortexAnalysis.env[0].value": "45",
 					},
 				}
-				output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+				output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 				require.NoError(t, err)
 				var d appsv1.Deployment
 				helm.UnmarshalK8SYaml(t, output, &d)
@@ -391,17 +409,17 @@ func TestVortexMetricsWindowEnvVar(t *testing.T) {
 func TestVortexTerminationGraceUnconditional(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := vortexDeployment(t, chart, "vortex-enabled.yaml")
+			deployment := vortexDeployment(t, chart, vortexEnabledFixture)
 			podSpec := deployment.Spec.Template.Spec
 			require.NotNil(t, podSpec.TerminationGracePeriodSeconds)
 			assert.EqualValues(t, 180, *podSpec.TerminationGracePeriodSeconds)
 
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 				SetValues:   map[string]string{"vortexAnalysis.terminationGracePeriodSeconds": "120"},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 			var overridden appsv1.Deployment
 			helm.UnmarshalK8SYaml(t, output, &overridden)
@@ -420,10 +438,10 @@ func assertVortexAutoscalingRejected(t *testing.T, setValues map[string]string, 
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
 				SetValues:   setValues,
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), errSubstring)
 		})
@@ -432,13 +450,13 @@ func assertVortexAutoscalingRejected(t *testing.T, setValues map[string]string, 
 
 func TestVortexAutoscalingMinReplicasFloor(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.minReplicas": "1"},
+		map[string]string{vortexMinReplicasKey: "1"},
 		"vortexAnalysis.autoscaling.minReplicas must be >= 2")
 }
 
 func TestVortexAutoscalingMaxReplicasBelowMinReplicas(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.minReplicas": "4", "vortexAnalysis.autoscaling.maxReplicas": "3"},
+		map[string]string{vortexMinReplicasKey: "4", "vortexAnalysis.autoscaling.maxReplicas": "3"},
 		"vortexAnalysis.autoscaling.maxReplicas must be >= minReplicas")
 }
 
@@ -450,20 +468,20 @@ func TestVortexAutoscalingMinReplicasFloorRelaxedWhenAggregationDisabled(t *test
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
 				SetValues: map[string]string{
-					"vortexAnalysis.autoscaling.aggregateAcrossReplicas": "false",
-					"vortexAnalysis.autoscaling.minReplicas":             "1",
+					vortexAggregateAcrossReplicasKey: "false",
+					vortexMinReplicasKey:             "1",
 				},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 		})
 	}
 
 	// The default (aggregateAcrossReplicas: true) still enforces the >= 2 floor.
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.minReplicas": "1"},
+		map[string]string{vortexMinReplicasKey: "1"},
 		"vortexAnalysis.autoscaling.minReplicas must be >= 2")
 }
 
@@ -472,7 +490,7 @@ func TestVortexAutoscalingMinReplicasFloorRelaxedWhenAggregationDisabled(t *test
 // there is exactly one replica - a minReplicas above 1 would silently scale off that one sample.
 func TestVortexAutoscalingMinReplicasMustBeExactlyOneWhenAggregationDisabled(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.aggregateAcrossReplicas": "false", "vortexAnalysis.autoscaling.minReplicas": "3"},
+		map[string]string{vortexAggregateAcrossReplicasKey: "false", vortexMinReplicasKey: "3"},
 		"vortexAnalysis.autoscaling.aggregateAcrossReplicas is false, which requires vortexAnalysis.autoscaling.minReplicas to be exactly 1")
 }
 
@@ -487,10 +505,10 @@ func TestVortexAutoscalingRequiresKedaCRDOrOverride(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
-				SetValues:   map[string]string{"agentKeda.assumeInstalled": "null"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
+				SetValues:   map[string]string{agentKedaAssumeInstalledKey: "null"},
 			}
-			assertAutoscalingRequiresKedaCRDOrOverride(t, opts, chart, "templates/vortex.yaml",
+			assertAutoscalingRequiresKedaCRDOrOverride(t, opts, chart, vortexTemplatePath,
 				"vortexAnalysis.autoscaling.enabled is true but the KEDA CRDs")
 		})
 	}
@@ -502,13 +520,13 @@ func TestVortexAutoscalingRequiresKedaCRDOrOverride(t *testing.T) {
 // which JSON Schema does not apply to a string-typed instance.
 func TestVortexAutoscalingTargetConcurrentRequestsBelowOneRejected(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.targetConcurrentRequests": "0.5"},
+		map[string]string{vortexTargetConcurrentRequestsKey: "0.5"},
 		"vortexAnalysis.autoscaling.targetConcurrentRequests must be >= 1")
 }
 
 func TestVortexAutoscalingPollingIntervalMustNotExceedWindow(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.autoscaling.pollingInterval": "60", "vortexAnalysis.autoscaling.windowSeconds": "30"},
+		map[string]string{vortexPollingIntervalKey: "60", vortexWindowSecondsKey: "30"},
 		"vortexAnalysis.autoscaling.pollingInterval must be <= vortexAnalysis.autoscaling.windowSeconds")
 }
 
@@ -519,13 +537,13 @@ func TestVortexAutoscalingPollingIntervalCheckSkippedWhenWindowBlank(t *testing.
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
 				SetValues: map[string]string{
-					"vortexAnalysis.autoscaling.pollingInterval": "9999",
-					"vortexAnalysis.autoscaling.windowSeconds":   "",
+					vortexPollingIntervalKey: "9999",
+					vortexWindowSecondsKey:   "",
 				},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 		})
 	}
@@ -541,7 +559,7 @@ func TestVortexAutoscalingMetricPathMustBeAbsolute(t *testing.T) {
 // at odds with autoscaling - fail rather than silently switching the operator's strategy for them.
 func TestVortexAutoscalingRejectsRecreateStrategy(t *testing.T) {
 	assertVortexAutoscalingRejected(t,
-		map[string]string{"vortexAnalysis.strategy.type": "Recreate"},
+		map[string]string{vortexStrategyTypeKey: "Recreate"},
 		`vortexAnalysis.strategy.type is "Recreate"`)
 }
 
@@ -553,10 +571,10 @@ func TestVortexRecreateStrategyAllowedWhenAutoscalingDisabled(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
-				SetValues:   map[string]string{"vortexAnalysis.strategy.type": "Recreate"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
+				SetValues:   map[string]string{vortexStrategyTypeKey: "Recreate"},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 
 			var deployment appsv1.Deployment
@@ -574,10 +592,10 @@ func TestVortexAutoscalingAllowsNilStrategy(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
 				SetValues:   map[string]string{"vortexAnalysis.strategy": "null"},
 			}
-			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 		})
 	}
@@ -590,8 +608,8 @@ func TestVortexScaledObjectIdenticalAcrossCharts(t *testing.T) {
 	for _, chart := range agentCharts {
 		opts := &helm.Options{
 			Logger:      logger.Discard,
-			ValuesFiles: []string{chart.valuesDir + "/vortex-autoscaling.yaml"},
-			SetValues:   map[string]string{"vortexAnalysis.autoscaling.minReplicas": "2"},
+			ValuesFiles: []string{chart.valuesDir + "/" + vortexAutoscalingFixture},
+			SetValues:   map[string]string{vortexMinReplicasKey: "2"},
 		}
 		output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex-scaledobject.yaml"})
 		require.NoError(t, err)

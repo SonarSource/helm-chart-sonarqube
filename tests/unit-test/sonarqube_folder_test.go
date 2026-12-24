@@ -13,6 +13,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	sonarqubeDceChartName  = "sonarqube-dce"
+	mountPathPrefix        = "mountPath: "
+	defaultSonarqubeFolder = "/opt/sonarqube"
+)
+
 func folderOptions(chart agentChart) map[string]string {
 	values := map[string]string{
 		"monitoringPasscode":                  "test-passcode",
@@ -29,7 +35,7 @@ func folderOptions(chart agentChart) map[string]string {
 		"agenticSigningSecret.existingSecret": "test-signing-key",
 	}
 	prefix := ""
-	if chart.name == "sonarqube-dce" {
+	if chart.name == sonarqubeDceChartName {
 		prefix = "applicationNodes."
 		values["applicationNodes.jwtSecret"] = "test-jwt-secret"
 		values["searchNodes.persistence.enabled"] = "true"
@@ -61,7 +67,7 @@ func assertFolderConsumers(t *testing.T, output, folder string, dce bool) {
 		"/data", "/temp", "/logs", "/certs", "/extensions/plugins",
 		"/extensions/jdbc-driver/oracle", "/secret/", "/agentic-keys", "/agentic-secret",
 	} {
-		assert.Contains(t, output, "mountPath: "+folder+suffix)
+		assert.Contains(t, output, mountPathPrefix+folder+suffix)
 	}
 	for _, text := range []string{
 		"cd " + folder + "/extensions/plugins",
@@ -77,9 +83,9 @@ func assertFolderConsumers(t *testing.T, output, folder string, dce bool) {
 	}
 	if dce {
 		assert.Contains(t, output, folder+"/es-secret/elastic-stack-ca.p12")
-		assert.Contains(t, output, "mountPath: "+folder+"/conf/sonar.properties")
+		assert.Contains(t, output, mountPathPrefix+folder+"/conf/sonar.properties")
 	} else {
-		assert.Contains(t, output, "mountPath: "+folder+"/conf/")
+		assert.Contains(t, output, mountPathPrefix+folder+"/conf/")
 	}
 }
 
@@ -104,14 +110,14 @@ func testFolderWorkload(t *testing.T, chart agentChart, workload string) {
 		values["deploymentType"] = workload
 	}
 	baseline := renderFolder(t, chart, values, "")
-	assertFolderConsumers(t, baseline, "/opt/sonarqube", chart.name == "sonarqube-dce")
+	assertFolderConsumers(t, baseline, defaultSonarqubeFolder, chart.name == sonarqubeDceChartName)
 	for _, tc := range []struct{ name, value, yaml, folder string }{
-		{"default", "/opt/sonarqube", "", "/opt/sonarqube"},
-		{"empty", "", "", "/opt/sonarqube"},
-		{"null", "null", "", "/opt/sonarqube"},
-		{"omitted", "", "{}\n", "/opt/sonarqube"},
-		{"yaml-null", "", "sonarqubeFolder: null\n", "/opt/sonarqube"},
-		{"yaml-empty", "", "sonarqubeFolder: \"\"\n", "/opt/sonarqube"},
+		{"default", defaultSonarqubeFolder, "", defaultSonarqubeFolder},
+		{"empty", "", "", defaultSonarqubeFolder},
+		{"null", "null", "", defaultSonarqubeFolder},
+		{"omitted", "", "{}\n", defaultSonarqubeFolder},
+		{"yaml-null", "", "sonarqubeFolder: null\n", defaultSonarqubeFolder},
+		{"yaml-empty", "", "sonarqubeFolder: \"\"\n", defaultSonarqubeFolder},
 		{"custom", "/custom/sonarqube", "", "/custom/sonarqube"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,10 +130,10 @@ func testFolderWorkload(t *testing.T, chart agentChart, workload string) {
 				values["sonarqubeFolder"] = tc.value
 			}
 			output := renderFolder(t, chart, values, file)
-			assertFolderConsumers(t, output, tc.folder, chart.name == "sonarqube-dce")
+			assertFolderConsumers(t, output, tc.folder, chart.name == sonarqubeDceChartName)
 			// ConfigMap path changes also change the pod restart checksums.
 			checksums := regexp.MustCompile(`(?m)^.*checksum/.*\n`)
-			normalized := strings.ReplaceAll(output, tc.folder, "/opt/sonarqube")
+			normalized := strings.ReplaceAll(output, tc.folder, defaultSonarqubeFolder)
 			assert.Equal(t, checksums.ReplaceAllString(baseline, ""), checksums.ReplaceAllString(normalized, ""))
 		})
 	}

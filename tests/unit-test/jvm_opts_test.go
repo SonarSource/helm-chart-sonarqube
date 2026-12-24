@@ -12,6 +12,16 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+const (
+	jvmOptsBaselineFixture = "jvm-opts-baseline.yaml"
+	jvmOptsWebHeap         = "-Xmx2g"
+	jvmOptsCeHeap          = "-Xmx1g"
+	sonarWebJavaOptsKey    = "sonar.web.javaOpts"
+	sonarCeJavaOptsKey     = "sonar.ce.javaOpts"
+	sonarWebJavaOptsExtra  = "-Dsome.other=true"
+	sonarCeJavaOptsExtra   = "-Dce.other=true"
+)
+
 // jvmOptsValueKey returns the values path for the deprecated jvmOpts/jvmCeOpts knob, which sits
 // under applicationNodes in sonarqube-dce but at the chart root in sonarqube.
 func jvmOptsValueKey(chart agentChart, field string) string {
@@ -53,13 +63,13 @@ func jvmOptsAppContainer(t *testing.T, chart agentChart, fixture string, setValu
 func TestJvmOptsAloneIsUsedAsIs(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := jvmOptsAppContainer(t, chart, "jvm-opts-baseline.yaml", map[string]string{
-				jvmOptsValueKey(chart, "jvmOpts"):   "-Xmx2g",
-				jvmOptsValueKey(chart, "jvmCeOpts"): "-Xmx1g",
+			container := jvmOptsAppContainer(t, chart, jvmOptsBaselineFixture, map[string]string{
+				jvmOptsValueKey(chart, "jvmOpts"):   jvmOptsWebHeap,
+				jvmOptsValueKey(chart, "jvmCeOpts"): jvmOptsCeHeap,
 			}).Containers[0]
 
-			assert.Equal(t, "-Xmx2g", findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
-			assert.Equal(t, "-Xmx1g", findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsWebHeap, findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsCeHeap, findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
 		})
 	}
 }
@@ -69,13 +79,13 @@ func TestJvmOptsAloneIsUsedAsIs(t *testing.T) {
 func TestSonarPropertiesJavaOptsAloneIsUsedAsIs(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := jvmOptsAppContainer(t, chart, "jvm-opts-baseline.yaml", map[string]string{
-				sonarPropertyValueKey(chart, "sonar.web.javaOpts"): "-Dsome.other=true",
-				sonarPropertyValueKey(chart, "sonar.ce.javaOpts"):  "-Dce.other=true",
+			container := jvmOptsAppContainer(t, chart, jvmOptsBaselineFixture, map[string]string{
+				sonarPropertyValueKey(chart, sonarWebJavaOptsKey): sonarWebJavaOptsExtra,
+				sonarPropertyValueKey(chart, sonarCeJavaOptsKey):  sonarCeJavaOptsExtra,
 			}).Containers[0]
 
-			assert.Equal(t, "-Dsome.other=true", findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
-			assert.Equal(t, "-Dce.other=true", findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
+			assert.Equal(t, sonarWebJavaOptsExtra, findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
+			assert.Equal(t, sonarCeJavaOptsExtra, findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
 		})
 	}
 }
@@ -87,15 +97,15 @@ func TestSonarPropertiesJavaOptsAloneIsUsedAsIs(t *testing.T) {
 func TestJvmOptsMergesWithSonarPropertiesJavaOpts(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := jvmOptsAppContainer(t, chart, "jvm-opts-baseline.yaml", map[string]string{
-				jvmOptsValueKey(chart, "jvmOpts"):                  "-Xmx2g",
-				jvmOptsValueKey(chart, "jvmCeOpts"):                "-Xmx1g",
-				sonarPropertyValueKey(chart, "sonar.web.javaOpts"): "-Dsome.other=true",
-				sonarPropertyValueKey(chart, "sonar.ce.javaOpts"):  "-Dce.other=true",
+			container := jvmOptsAppContainer(t, chart, jvmOptsBaselineFixture, map[string]string{
+				jvmOptsValueKey(chart, "jvmOpts"):                 jvmOptsWebHeap,
+				jvmOptsValueKey(chart, "jvmCeOpts"):               jvmOptsCeHeap,
+				sonarPropertyValueKey(chart, sonarWebJavaOptsKey): sonarWebJavaOptsExtra,
+				sonarPropertyValueKey(chart, sonarCeJavaOptsKey):  sonarCeJavaOptsExtra,
 			}).Containers[0]
 
-			assert.Equal(t, "-Xmx2g -Dsome.other=true", findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
-			assert.Equal(t, "-Xmx1g -Dce.other=true", findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsWebHeap+" "+sonarWebJavaOptsExtra, findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsCeHeap+" "+sonarCeJavaOptsExtra, findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
 		})
 	}
 }
@@ -106,15 +116,15 @@ func TestJvmOptsMergesWithSonarPropertiesJavaOpts(t *testing.T) {
 func TestNilJvmOptsDoesNotLeakIntoSonarPropertiesJavaOpts(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := jvmOptsAppContainer(t, chart, "jvm-opts-baseline.yaml", map[string]string{
-				jvmOptsValueKey(chart, "jvmOpts"):                  "null",
-				jvmOptsValueKey(chart, "jvmCeOpts"):                "null",
-				sonarPropertyValueKey(chart, "sonar.web.javaOpts"): "-Dsome.other=true",
-				sonarPropertyValueKey(chart, "sonar.ce.javaOpts"):  "-Dce.other=true",
+			container := jvmOptsAppContainer(t, chart, jvmOptsBaselineFixture, map[string]string{
+				jvmOptsValueKey(chart, "jvmOpts"):                 "null",
+				jvmOptsValueKey(chart, "jvmCeOpts"):               "null",
+				sonarPropertyValueKey(chart, sonarWebJavaOptsKey): sonarWebJavaOptsExtra,
+				sonarPropertyValueKey(chart, sonarCeJavaOptsKey):  sonarCeJavaOptsExtra,
 			}).Containers[0]
 
-			assert.Equal(t, "-Dsome.other=true", findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
-			assert.Equal(t, "-Dce.other=true", findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
+			assert.Equal(t, sonarWebJavaOptsExtra, findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
+			assert.Equal(t, sonarCeJavaOptsExtra, findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
 		})
 	}
 }
@@ -124,15 +134,15 @@ func TestNilJvmOptsDoesNotLeakIntoSonarPropertiesJavaOpts(t *testing.T) {
 func TestNilSonarPropertiesJavaOptsDoesNotLeakIntoJvmOpts(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := jvmOptsAppContainer(t, chart, "jvm-opts-baseline.yaml", map[string]string{
-				jvmOptsValueKey(chart, "jvmOpts"):                  "-Xmx2g",
-				jvmOptsValueKey(chart, "jvmCeOpts"):                "-Xmx1g",
-				sonarPropertyValueKey(chart, "sonar.web.javaOpts"): "null",
-				sonarPropertyValueKey(chart, "sonar.ce.javaOpts"):  "null",
+			container := jvmOptsAppContainer(t, chart, jvmOptsBaselineFixture, map[string]string{
+				jvmOptsValueKey(chart, "jvmOpts"):                 jvmOptsWebHeap,
+				jvmOptsValueKey(chart, "jvmCeOpts"):               jvmOptsCeHeap,
+				sonarPropertyValueKey(chart, sonarWebJavaOptsKey): "null",
+				sonarPropertyValueKey(chart, sonarCeJavaOptsKey):  "null",
 			}).Containers[0]
 
-			assert.Equal(t, "-Xmx2g", findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
-			assert.Equal(t, "-Xmx1g", findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsWebHeap, findEnvByName(container, "SONAR_WEB_JAVAOPTS").Value)
+			assert.Equal(t, jvmOptsCeHeap, findEnvByName(container, "SONAR_CE_JAVAOPTS").Value)
 		})
 	}
 }

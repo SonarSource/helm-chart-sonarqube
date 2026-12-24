@@ -17,7 +17,7 @@ import (
 func agentValidationBase(chart agentChart) map[string]string {
 	base := map[string]string{
 		"monitoringPasscode":         "test-passcode",
-		"jdbcOverwrite.jdbcUrl":      "jdbc:postgresql://test-host:5432/testdb",
+		jdbcOverwriteJdbcURLKey:      "jdbc:postgresql://test-host:5432/testdb",
 		"jdbcOverwrite.jdbcUsername": "test-user",
 		"jdbcOverwrite.jdbcPassword": "test-password",
 	}
@@ -25,7 +25,7 @@ func agentValidationBase(chart agentChart) map[string]string {
 		base["applicationNodes.jwtSecret"] = "test-jwt-secret"
 	} else {
 		base["community.enabled"] = "true"
-		base["jdbcOverwrite.enabled"] = "true"
+		base[jdbcOverwriteEnabledKey] = "true"
 	}
 	return base
 }
@@ -39,7 +39,7 @@ func renderWithValidation(t *testing.T, chart agentChart, setValues map[string]s
 		base[k] = v
 	}
 	opts := &helm.Options{Logger: logger.Discard, SetValues: base}
-	return helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/agent-orchestrator.yaml"})
+	return helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{agentOrchestratorTemplate})
 }
 
 // hunterAgent.enabled=true requires agentOrchestrator.enabled=true (SONAR-31689).
@@ -47,7 +47,7 @@ func TestHunterAgentRequiresOrchestrator(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderWithValidation(t, chart, map[string]string{
-				"hunterAgent.enabled": "true",
+				hunterAgentEnabledKey: "true",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "hunterAgent.enabled is true but agentOrchestrator.enabled is not true")
@@ -60,7 +60,7 @@ func TestRemediationAgentRequiresOrchestrator(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderWithValidation(t, chart, map[string]string{
-				"remediationAgent.enabled": "true",
+				remediationAgentEnabledKey: "true",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "remediationAgent.enabled is true but agentOrchestrator.enabled is not true")
@@ -74,12 +74,12 @@ func TestRemediationAgentRequiresVortex(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderWithValidation(t, chart, map[string]string{
-				"agentOrchestrator.enabled":          "true",
-				"agentOrchestrator.image.repository": "example.com/agent-orchestrator",
-				"remediationAgent.enabled":           "true",
-				"remediationAgent.image.repository":  "example.com/remediation-agent",
-				"remediationAgent.image.tag":         "1",
-				"vortexAnalysis.enabled":             "false",
+				agentOrchestratorEnabledKey:         "true",
+				agentOrchestratorImageRepositoryKey: exampleAgentOrchestratorImage,
+				remediationAgentEnabledKey:          "true",
+				"remediationAgent.image.repository": "example.com/remediation-agent",
+				"remediationAgent.image.tag":        "1",
+				"vortexAnalysis.enabled":            "false",
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "remediationAgent.enabled is true but vortexAnalysis.enabled is explicitly set to false")
@@ -94,12 +94,12 @@ func TestRemediationAgentDefaultsVortexOn(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			_, err := renderWithValidation(t, chart, map[string]string{
-				"agentOrchestrator.enabled":           "true",
-				"agentOrchestrator.image.repository":  "example.com/agent-orchestrator",
-				"remediationAgent.enabled":            "true",
+				agentOrchestratorEnabledKey:           "true",
+				agentOrchestratorImageRepositoryKey:   exampleAgentOrchestratorImage,
+				remediationAgentEnabledKey:            "true",
 				"remediationAgent.image.repository":   "example.com/remediation-agent",
 				"remediationAgent.image.tag":          "1",
-				"agenticSigningSecret.existingSecret": "agentic-instance-secret",
+				agenticSigningSecretExistingSecretKey: "agentic-instance-secret",
 				"vortexAnalysis.image.repository":     "example.com/vortex",
 				"vortexAnalysis.image.tag":            "1",
 				"vortexAnalysis.storage.bucket":       "vortex-artifacts",
@@ -116,13 +116,13 @@ func TestRemediationAgentDefaultsVortexOn(t *testing.T) {
 // requires agenticSigningSecret.existingSecret to be set.
 func orchestratorCoreDbBase() map[string]string {
 	return map[string]string{
-		"agentOrchestrator.enabled":           "true",
-		"agentOrchestrator.image.repository":  "example.com/agent-orchestrator",
-		"agentOrchestrator.storage.bucket":    "agent-jobs",
-		"hunterAgent.enabled":                 "true",
+		agentOrchestratorEnabledKey:           "true",
+		agentOrchestratorImageRepositoryKey:   exampleAgentOrchestratorImage,
+		agentOrchestratorStorageBucketKey:     "agent-jobs",
+		hunterAgentEnabledKey:                 "true",
 		"hunterAgent.image.repository":        "example.com/hunter-agent",
 		"hunterAgent.image.tag":               "1",
-		"agenticSigningSecret.existingSecret": "test-agentic-instance-secret",
+		agenticSigningSecretExistingSecretKey: "test-agentic-instance-secret",
 	}
 }
 
@@ -133,7 +133,7 @@ func TestOrchestratorCoreDbDerivedFromJdbcOverwrite(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			values := orchestratorCoreDbBase()
-			values["jdbcOverwrite.jdbcUrl"] = "jdbc:postgresql://test-host:5432/testdb?sslmode=require"
+			values[jdbcOverwriteJdbcURLKey] = "jdbc:postgresql://test-host:5432/testdb?sslmode=require"
 			output, err := renderWithValidation(t, chart, values)
 			require.NoError(t, err)
 			assert.Contains(t, output, "- name: CORE_DB_JDBC_URL\n              value: \"jdbc:postgresql://test-host:5432/testdb?sslmode=require\"")
@@ -154,7 +154,7 @@ func TestOrchestratorCoreDbNonPostgresqlUrlPassedThrough(t *testing.T) {
 		for vendor, url := range urls {
 			t.Run(chart.name+"/"+vendor, func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["jdbcOverwrite.jdbcUrl"] = url
+				values[jdbcOverwriteJdbcURLKey] = url
 				output, err := renderWithValidation(t, chart, values)
 				require.NoError(t, err)
 				assert.Contains(t, output, "- name: CORE_DB_JDBC_URL\n              value: \""+url+"\"")
@@ -171,8 +171,8 @@ func TestOrchestratorCoreDbJdbcUrlOverride(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			values := orchestratorCoreDbBase()
-			values["agentOrchestrator.coreDb.jdbcUrl"] = "jdbc:sqlserver://explicit-host:1433;databaseName=explicitdb"
-			values["agentOrchestrator.coreDb.endpoint"] = "ignored-host:5432"
+			values[agentOrchestratorCoreDbJdbcURLKey] = "jdbc:sqlserver://explicit-host:1433;databaseName=explicitdb"
+			values[agentOrchestratorCoreDbEndpointKey] = "ignored-host:5432"
 			output, err := renderWithValidation(t, chart, values)
 			require.NoError(t, err)
 			assert.Contains(t, output, "- name: CORE_DB_JDBC_URL\n              value: \"jdbc:sqlserver://explicit-host:1433;databaseName=explicitdb\"")
@@ -189,8 +189,8 @@ func TestOrchestratorCoreDbExplicitOverridesTakePrecedence(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("both", func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["agentOrchestrator.coreDb.endpoint"] = "explicit-host:5432"
-				values["agentOrchestrator.coreDb.name"] = "explicitdb"
+				values[agentOrchestratorCoreDbEndpointKey] = "explicit-host:5432"
+				values[agentOrchestratorCoreDbNameKey] = "explicitdb"
 				output, err := renderWithValidation(t, chart, values)
 				require.NoError(t, err)
 				assert.NotContains(t, output, "CORE_DB_JDBC_URL")
@@ -200,7 +200,7 @@ func TestOrchestratorCoreDbExplicitOverridesTakePrecedence(t *testing.T) {
 
 			t.Run("name only", func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["agentOrchestrator.coreDb.name"] = "explicitdb"
+				values[agentOrchestratorCoreDbNameKey] = "explicitdb"
 				output, err := renderWithValidation(t, chart, values)
 				require.NoError(t, err)
 				assert.NotContains(t, output, "CORE_DB_JDBC_URL")
@@ -217,7 +217,7 @@ func TestOrchestratorRejectsUnsupportedCoreDbUrl(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("from jdbcOverwrite", func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["jdbcOverwrite.jdbcUrl"] = "jdbc:h2:tcp://test-host/testdb;PASSWORD=SECRETVALUE"
+				values[jdbcOverwriteJdbcURLKey] = "jdbc:h2:tcp://test-host/testdb;PASSWORD=SECRETVALUE"
 				_, err := renderWithValidation(t, chart, values)
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "not 'jdbc:h2:'")
@@ -226,7 +226,7 @@ func TestOrchestratorRejectsUnsupportedCoreDbUrl(t *testing.T) {
 
 			t.Run("from coreDb.jdbcUrl", func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["agentOrchestrator.coreDb.jdbcUrl"] = "postgresql://test-host:5432/testdb"
+				values[agentOrchestratorCoreDbJdbcURLKey] = "postgresql://test-host:5432/testdb"
 				_, err := renderWithValidation(t, chart, values)
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "is not a PostgreSQL, Oracle or Microsoft SQL Server one")
@@ -239,11 +239,11 @@ func TestOrchestratorRejectsUnsupportedCoreDbUrl(t *testing.T) {
 // as orchestrator images before multi-database support only read it.
 func TestOrchestratorRejectsIncompletePostgresqlCoreDbUrl(t *testing.T) {
 	cases := map[string]map[string]string{
-		"no database name":    {"jdbcOverwrite.jdbcUrl": "jdbc:postgresql://test-host:5432?password=SECRETVALUE"},
-		"no host":             {"jdbcOverwrite.jdbcUrl": "jdbc:postgresql:testdb"},
-		"empty database name": {"agentOrchestrator.coreDb.jdbcUrl": "jdbc:postgresql://test-host:5432/"},
-		"endpoint only":       {"jdbcOverwrite.jdbcUrl": "jdbc:postgresql://", "agentOrchestrator.coreDb.endpoint": "test-host:5432"},
-		"database name only":  {"jdbcOverwrite.jdbcUrl": "jdbc:postgresql://", "agentOrchestrator.coreDb.name": "testdb"},
+		"no database name":    {jdbcOverwriteJdbcURLKey: "jdbc:postgresql://test-host:5432?password=SECRETVALUE"},
+		"no host":             {jdbcOverwriteJdbcURLKey: "jdbc:postgresql:testdb"},
+		"empty database name": {agentOrchestratorCoreDbJdbcURLKey: "jdbc:postgresql://test-host:5432/"},
+		"endpoint only":       {jdbcOverwriteJdbcURLKey: "jdbc:postgresql://", agentOrchestratorCoreDbEndpointKey: "test-host:5432"},
+		"database name only":  {jdbcOverwriteJdbcURLKey: "jdbc:postgresql://", agentOrchestratorCoreDbNameKey: "testdb"},
 	}
 	for _, chart := range agentCharts {
 		for name, extraValues := range cases {
@@ -266,7 +266,7 @@ func TestOrchestratorRejectsIncompletePostgresqlCoreDbUrl(t *testing.T) {
 func renderOracleCoreDb(t *testing.T, chart agentChart, extraValues map[string]string) string {
 	t.Helper()
 	values := orchestratorCoreDbBase()
-	values["jdbcOverwrite.jdbcUrl"] = "jdbc:oracle:thin:@//oracle-host:1521/FREEPDB1"
+	values[jdbcOverwriteJdbcURLKey] = "jdbc:oracle:thin:@//oracle-host:1521/FREEPDB1"
 	for k, v := range extraValues {
 		values[k] = v
 	}
@@ -345,7 +345,7 @@ func TestOrchestratorStorageBucketRequiredUnlessFileBased(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("S3 without a bucket fails", func(t *testing.T) {
 				values := orchestratorCoreDbBase()
-				values["agentOrchestrator.storage.bucket"] = ""
+				values[agentOrchestratorStorageBucketKey] = ""
 				_, err := renderWithValidation(t, chart, values)
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "agentOrchestrator.storage.bucket is not set")
@@ -354,7 +354,7 @@ func TestOrchestratorStorageBucketRequiredUnlessFileBased(t *testing.T) {
 			for _, storageType := range []string{"FILESYSTEM", "NFS"} {
 				t.Run(storageType+" without a bucket but with a baseDir succeeds", func(t *testing.T) {
 					values := orchestratorCoreDbBase()
-					values["agentOrchestrator.storage.bucket"] = ""
+					values[agentOrchestratorStorageBucketKey] = ""
 					values["agentOrchestrator.storage.type"] = storageType
 					values["agentOrchestrator.storage.filesystem.baseDir"] = "/agentic-storage"
 					_, err := renderWithValidation(t, chart, values)
@@ -363,7 +363,7 @@ func TestOrchestratorStorageBucketRequiredUnlessFileBased(t *testing.T) {
 
 				t.Run(storageType+" without a baseDir fails", func(t *testing.T) {
 					values := orchestratorCoreDbBase()
-					values["agentOrchestrator.storage.bucket"] = ""
+					values[agentOrchestratorStorageBucketKey] = ""
 					values["agentOrchestrator.storage.type"] = storageType
 					_, err := renderWithValidation(t, chart, values)
 					require.Error(t, err)
@@ -384,39 +384,39 @@ func TestAgentOrchestratorRequiresJdbcOverwrite(t *testing.T) {
 
 	baseValues := func() map[string]string {
 		values := agentValidationBase(sonarqube)
-		values["jdbcOverwrite.enabled"] = "false"
-		values["agentOrchestrator.enabled"] = "true"
-		values["agentOrchestrator.image.repository"] = "example.com/agent-orchestrator"
-		values["agentOrchestrator.storage.bucket"] = "agent-jobs"
-		values["hunterAgent.enabled"] = "true"
+		values[jdbcOverwriteEnabledKey] = "false"
+		values[agentOrchestratorEnabledKey] = "true"
+		values[agentOrchestratorImageRepositoryKey] = exampleAgentOrchestratorImage
+		values[agentOrchestratorStorageBucketKey] = "agent-jobs"
+		values[hunterAgentEnabledKey] = "true"
 		values["hunterAgent.image.repository"] = "example.com/hunter-agent"
 		values["hunterAgent.image.tag"] = "1"
-		values["agenticSigningSecret.existingSecret"] = "test-agentic-instance-secret"
+		values[agenticSigningSecretExistingSecretKey] = "test-agentic-instance-secret"
 		return values
 	}
 
 	t.Run("fails without jdbcOverwrite", func(t *testing.T) {
 		opts := &helm.Options{Logger: logger.Discard, SetValues: baseValues()}
-		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{"templates/agent-orchestrator.yaml"})
+		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{agentOrchestratorTemplate})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agentOrchestrator.enabled is true but jdbcOverwrite is not enabled")
 	})
 
 	t.Run("fails without jdbcOverwrite even with explicit coreDb", func(t *testing.T) {
 		values := baseValues()
-		values["agentOrchestrator.coreDb.endpoint"] = "explicit-host:5432"
-		values["agentOrchestrator.coreDb.name"] = "explicitdb"
+		values[agentOrchestratorCoreDbEndpointKey] = "explicit-host:5432"
+		values[agentOrchestratorCoreDbNameKey] = "explicitdb"
 		opts := &helm.Options{Logger: logger.Discard, SetValues: values}
-		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{"templates/agent-orchestrator.yaml"})
+		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{agentOrchestratorTemplate})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "agentOrchestrator.enabled is true but jdbcOverwrite is not enabled")
 	})
 
 	t.Run("succeeds with jdbcOverwrite.enabled=true", func(t *testing.T) {
 		values := baseValues()
-		values["jdbcOverwrite.enabled"] = "true"
+		values[jdbcOverwriteEnabledKey] = "true"
 		opts := &helm.Options{Logger: logger.Discard, SetValues: values}
-		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{"templates/agent-orchestrator.yaml"})
+		_, err := helm.RenderTemplateE(t, opts, sonarqube.path, sonarqube.release, []string{agentOrchestratorTemplate})
 		require.NoError(t, err)
 	})
 }

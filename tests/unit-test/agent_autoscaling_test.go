@@ -12,6 +12,15 @@ import (
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 )
 
+// Values keys and literals repeated across the agent autoscaling tests, kept in one place so
+// changing one of them doesn't require touching every assertion that uses it.
+const (
+	agentOrchestratorAutoscalingEnabledKey = "agentOrchestrator.autoscaling.enabled"
+	agentAutoscalingEnabledKeySuffix       = "Agent.autoscaling.enabled"
+	hunterAgentAutoscalingEnabledKey       = "hunterAgent.autoscaling.enabled"
+	testAgenticInstanceSecretName          = "test-agentic-instance-secret"
+)
+
 type scaledObjectScaleTargetRef struct {
 	Name string `json:"name"`
 }
@@ -243,7 +252,7 @@ func TestAgentOrchestratorHPARendersWhenEnabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			output, err := renderAgentOrchestratorHPA(t, chart, map[string]string{
-				"agentOrchestrator.autoscaling.enabled":     "true",
+				agentOrchestratorAutoscalingEnabledKey:      "true",
 				"agentOrchestrator.autoscaling.minReplicas": "3",
 				"agentOrchestrator.autoscaling.maxReplicas": "7",
 			})
@@ -270,7 +279,7 @@ func TestAgentOrchestratorHPARendersWhenEnabled(t *testing.T) {
 func TestAgentOrchestratorReplicasOmittedOnUpgradeWhenAutoscalingEnabled(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			setValues := map[string]string{"agentOrchestrator.autoscaling.enabled": "true"}
+			setValues := map[string]string{agentOrchestratorAutoscalingEnabledKey: "true"}
 			assertReplicasOmittedOnUpgrade(t, func(extraArgs ...string) (appsv1.Deployment, error) {
 				return renderAgentOrchestratorDeployment(t, chart, setValues, extraArgs...)
 			})
@@ -285,7 +294,7 @@ func TestAgentOrchestratorReplicasSuppressedByManageReplicasFalse(t *testing.T) 
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"agentOrchestrator.autoscaling.enabled":        "true",
+				agentOrchestratorAutoscalingEnabledKey:         "true",
 				"agentOrchestrator.autoscaling.manageReplicas": "false",
 			}
 			assertReplicasOmittedWhenManageReplicasFalse(t, func() (appsv1.Deployment, error) {
@@ -302,7 +311,7 @@ func TestAgentOrchestratorReplicasRenderedWhenAutoscalingDisabledEvenIfManageRep
 		t.Run(chart.name, func(t *testing.T) {
 			assertReplicasRenderedWhenAutoscalingDisabled(t, func() (appsv1.Deployment, error) {
 				return renderAgentOrchestratorDeployment(t, chart, map[string]string{
-					"agentOrchestrator.autoscaling.enabled":        "false",
+					agentOrchestratorAutoscalingEnabledKey:         "false",
 					"agentOrchestrator.autoscaling.manageReplicas": "false",
 				})
 			})
@@ -324,11 +333,11 @@ func TestAgentRuntimeScaledObjectRendersWhenEnabled(t *testing.T) {
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
 					so, err := renderAgentRuntimeScaledObject(t, chart, family, map[string]string{
-						family + "Agent.autoscaling.enabled":         "true",
+						family + agentAutoscalingEnabledKeySuffix:    "true",
 						family + "Agent.autoscaling.minReplicas":     "4",
 						family + "Agent.autoscaling.maxReplicas":     "9",
 						family + "Agent.autoscaling.pollingInterval": "20",
-						"agentKeda.assumeInstalled":                  "true",
+						agentKedaAssumeInstalledKey:                  "true",
 					})
 					require.NoError(t, err)
 
@@ -367,7 +376,7 @@ func TestAgentRuntimeScaledObjectHPANameStaysWithinLimit(t *testing.T) {
 				valuesDir: chart.valuesDir,
 			}, "remediation", map[string]string{
 				"remediationAgent.autoscaling.enabled": "true",
-				"agentKeda.assumeInstalled":            "true",
+				agentKedaAssumeInstalledKey:            "true",
 			})
 			require.NoError(t, err)
 
@@ -385,12 +394,12 @@ func TestAgentRuntimeAutoscalingRequiresKedaCRDOrOverride(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			base := agentValidationBase(chart)
-			base["agentOrchestrator.enabled"] = "true"
-			base["agentOrchestrator.image.repository"] = "example.com/agent-orchestrator"
-			base["hunterAgent.enabled"] = "true"
-			base["hunterAgent.image.repository"] = "example.com/hunter-agent"
-			base["hunterAgent.autoscaling.enabled"] = "true"
-			base["agenticSigningSecret.existingSecret"] = "test-agentic-instance-secret"
+			base[agentOrchestratorEnabledKey] = "true"
+			base[agentOrchestratorImageRepositoryKey] = exampleAgentOrchestratorImage
+			base[hunterAgentEnabledKey] = "true"
+			base[hunterAgentImageRepositoryKey] = exampleHunterAgentImage
+			base[hunterAgentAutoscalingEnabledKey] = "true"
+			base[agenticSigningSecretExistingSecretKey] = testAgenticInstanceSecretName
 			opts := &helm.Options{Logger: logger.Discard, SetValues: base}
 			assertAutoscalingRequiresKedaCRDOrOverride(t, opts, chart, "templates/agent-orchestrator.yaml",
 				"hunterAgent.autoscaling.enabled is true but the KEDA CRDs")
@@ -416,12 +425,12 @@ func assertAgentAutoscalingRangeRejected(t *testing.T, autoscalingValues map[str
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("orchestrator", func(t *testing.T) {
 				values := prefixed("agentOrchestrator")
-				values["agentOrchestrator.enabled"] = "true"
-				values["agentOrchestrator.image.repository"] = "example.com/agent-orchestrator"
-				values["hunterAgent.enabled"] = "true"
-				values["hunterAgent.image.repository"] = "example.com/hunter-agent"
+				values[agentOrchestratorEnabledKey] = "true"
+				values[agentOrchestratorImageRepositoryKey] = exampleAgentOrchestratorImage
+				values[hunterAgentEnabledKey] = "true"
+				values[hunterAgentImageRepositoryKey] = exampleHunterAgentImage
 				values["hunterAgent.image.tag"] = "1"
-				values["agenticSigningSecret.existingSecret"] = "test-agentic-instance-secret"
+				values[agenticSigningSecretExistingSecretKey] = testAgenticInstanceSecretName
 				_, err := renderWithValidation(t, chart, values)
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "agentOrchestrator.autoscaling."+errSuffix)
@@ -430,12 +439,12 @@ func assertAgentAutoscalingRangeRejected(t *testing.T, autoscalingValues map[str
 			for _, family := range []string{"hunter", "remediation"} {
 				t.Run(family, func(t *testing.T) {
 					values := prefixed(family + "Agent")
-					values["agentOrchestrator.enabled"] = "true"
-					values["agentOrchestrator.image.repository"] = "example.com/agent-orchestrator"
+					values[agentOrchestratorEnabledKey] = "true"
+					values[agentOrchestratorImageRepositoryKey] = exampleAgentOrchestratorImage
 					values[family+"Agent.enabled"] = "true"
 					values[family+"Agent.image.repository"] = "example.com/" + family + "-agent"
 					values[family+"Agent.image.tag"] = "1"
-					values["agentKeda.assumeInstalled"] = "true"
+					values[agentKedaAssumeInstalledKey] = "true"
 					values["vortexAnalysis.enabled"] = "true"
 					values["vortexAnalysis.image.repository"] = "example.com/vortex"
 					values["vortexAnalysis.image.tag"] = "1"
@@ -475,8 +484,8 @@ func TestAgentAutoscalingValidationSkippedWhenComponentDisabled(t *testing.T) {
 				// agent-orchestrator.yaml renders nothing when disabled, and --show-only errors
 				// on that rather than returning empty - target secret.yaml instead.
 				base := agentValidationBase(chart)
-				base["agentOrchestrator.enabled"] = "false"
-				base["agentOrchestrator.autoscaling.enabled"] = "true"
+				base[agentOrchestratorEnabledKey] = "false"
+				base[agentOrchestratorAutoscalingEnabledKey] = "true"
 				base["agentOrchestrator.autoscaling.minReplicas"] = "1"
 				opts := &helm.Options{Logger: logger.Discard, SetValues: base}
 				_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/secret.yaml"})
@@ -488,12 +497,12 @@ func TestAgentAutoscalingValidationSkippedWhenComponentDisabled(t *testing.T) {
 					// The orchestrator needs some agent runtime to dispatch jobs to, so enable
 					// the other family to satisfy that dependency while family stays disabled.
 					values := map[string]string{
-						"agentOrchestrator.enabled":              "true",
-						"agentOrchestrator.image.repository":     "example.com/agent-orchestrator",
-						"agenticSigningSecret.existingSecret":    "test-agentic-instance-secret",
-						family + "Agent.enabled":                 "false",
-						family + "Agent.autoscaling.enabled":     "true",
-						family + "Agent.autoscaling.minReplicas": "1",
+						agentOrchestratorEnabledKey:               "true",
+						agentOrchestratorImageRepositoryKey:       exampleAgentOrchestratorImage,
+						agenticSigningSecretExistingSecretKey:     testAgenticInstanceSecretName,
+						family + "Agent.enabled":                  "false",
+						family + agentAutoscalingEnabledKeySuffix: "true",
+						family + "Agent.autoscaling.minReplicas":  "1",
 					}
 					if family == "hunter" {
 						values["remediationAgent.enabled"] = "true"
@@ -505,8 +514,8 @@ func TestAgentAutoscalingValidationSkippedWhenComponentDisabled(t *testing.T) {
 						values["vortexAnalysis.storage.type"] = "FILESYSTEM"
 						values["vortexAnalysis.storage.filesystem.baseDir"] = "/agentic-storage"
 					} else {
-						values["hunterAgent.enabled"] = "true"
-						values["hunterAgent.image.repository"] = "example.com/hunter-agent"
+						values[hunterAgentEnabledKey] = "true"
+						values[hunterAgentImageRepositoryKey] = exampleHunterAgentImage
 						values["hunterAgent.image.tag"] = "1"
 					}
 					_, err := renderWithValidation(t, chart, values)
@@ -556,8 +565,8 @@ func TestAgentRuntimeReplicasOmittedOnUpgradeWhenAutoscalingEnabled(t *testing.T
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.autoscaling.enabled": "true",
-				"agentKeda.assumeInstalled":       "true",
+				hunterAgentAutoscalingEnabledKey: "true",
+				agentKedaAssumeInstalledKey:      "true",
 			}
 			assertReplicasOmittedOnUpgrade(t, func(extraArgs ...string) (appsv1.Deployment, error) {
 				return renderAgentRuntimeDeploymentFamily(t, chart, "hunter", setValues, extraArgs...)
@@ -581,9 +590,9 @@ func TestAgentRuntimeReplicasSuppressedByManageReplicasFalse(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			setValues := map[string]string{
-				"hunterAgent.autoscaling.enabled":        "true",
+				hunterAgentAutoscalingEnabledKey:         "true",
 				"hunterAgent.autoscaling.manageReplicas": "false",
-				"agentKeda.assumeInstalled":              "true",
+				agentKedaAssumeInstalledKey:              "true",
 			}
 			assertReplicasOmittedWhenManageReplicasFalse(t, func() (appsv1.Deployment, error) {
 				return renderAgentRuntimeDeploymentFamily(t, chart, "hunter", setValues)
@@ -606,7 +615,7 @@ func TestAgentRuntimeReplicasRenderedWhenAutoscalingDisabledEvenIfManageReplicas
 				t.Run(family, func(t *testing.T) {
 					assertReplicasRenderedWhenAutoscalingDisabled(t, func() (appsv1.Deployment, error) {
 						return renderAgentRuntimeDeploymentFamily(t, chart, family, map[string]string{
-							family + "Agent.autoscaling.enabled":        "false",
+							family + agentAutoscalingEnabledKeySuffix:   "false",
 							family + "Agent.autoscaling.manageReplicas": "false",
 						})
 					})

@@ -16,13 +16,32 @@ import (
 
 const gvisorInstallerSuffix = "-gvisor-installer"
 
+const (
+	gvisorTemplate             = "templates/gvisor.yaml"
+	gvisorInstallerFixture     = "gvisor-installer.yaml"
+	gvisorInstallerFixturePath = "/" + gvisorInstallerFixture
+
+	kindConfigMap      = "kind: ConfigMap"
+	kindRuntimeClass   = "kind: RuntimeClass"
+	kindDaemonSet      = "kind: DaemonSet"
+	kindServiceAccount = "kind: ServiceAccount"
+	kindClusterRole    = "kind: ClusterRole"
+
+	hostRootVolumeName = "host-root"
+
+	installGvisorScriptKey = "install-gvisor.sh"
+	runScriptKey           = "run.sh"
+
+	gvisorInstallerRunscVersionKey = "gvisor.installer.runscVersion"
+)
+
 // renderGvisor renders only the gVisor template. Helm still executes validation.yaml during the
 // render, so a validation `fail` surfaces here even though the gVisor template is the show-only
 // target (used by the negative cases below).
 func renderGvisor(t *testing.T, chart agentChart, fixture string) (string, error) {
 	t.Helper()
 	opts := &helm.Options{Logger: logger.Discard, ValuesFiles: []string{chart.valuesDir + "/" + fixture}}
-	return helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/gvisor.yaml"})
+	return helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{gvisorTemplate})
 }
 
 func splitGvisorDocs(manifest string) []string {
@@ -38,12 +57,12 @@ func splitGvisorDocs(manifest string) []string {
 // gvisorInstallerScript renders the installer fixture and returns the named script from its ConfigMap.
 func gvisorInstallerScript(t *testing.T, chart agentChart, key string) string {
 	t.Helper()
-	output, err := renderGvisor(t, chart, "gvisor-installer.yaml")
+	output, err := renderGvisor(t, chart, gvisorInstallerFixture)
 	require.NoError(t, err)
 
 	var configMap corev1.ConfigMap
 	for _, doc := range splitGvisorDocs(output) {
-		if strings.Contains(doc, "kind: ConfigMap") {
+		if strings.Contains(doc, kindConfigMap) {
 			helm.UnmarshalK8SYaml(t, doc, &configMap)
 		}
 	}
@@ -68,12 +87,12 @@ func gvisorDocKind(doc string) string {
 func TestGvisorRuntimeClass(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderGvisor(t, chart, "gvisor-installer.yaml")
+			output, err := renderGvisor(t, chart, gvisorInstallerFixture)
 			require.NoError(t, err)
 
 			var runtimeClass nodev1.RuntimeClass
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: RuntimeClass") {
+				if strings.Contains(doc, kindRuntimeClass) {
 					helm.UnmarshalK8SYaml(t, doc, &runtimeClass)
 				}
 			}
@@ -108,16 +127,16 @@ func TestGvisorFollowsHunterAgentByDefault(t *testing.T) {
 
 			var runtimeClass nodev1.RuntimeClass
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: RuntimeClass") {
+				if strings.Contains(doc, kindRuntimeClass) {
 					helm.UnmarshalK8SYaml(t, doc, &runtimeClass)
 				}
 			}
 			assert.Equal(t, "gvisor", runtimeClass.Name)
 			assert.Equal(t, "runsc", runtimeClass.Handler)
-			assert.Contains(t, output, "kind: DaemonSet")
-			assert.Contains(t, output, "kind: ServiceAccount")
-			assert.Contains(t, output, "kind: ClusterRole")
-			assert.Contains(t, output, "kind: ConfigMap")
+			assert.Contains(t, output, kindDaemonSet)
+			assert.Contains(t, output, kindServiceAccount)
+			assert.Contains(t, output, kindClusterRole)
+			assert.Contains(t, output, kindConfigMap)
 		})
 	}
 }
@@ -132,16 +151,16 @@ func TestGvisorFollowsRemediationAgentByDefault(t *testing.T) {
 
 			var runtimeClass nodev1.RuntimeClass
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: RuntimeClass") {
+				if strings.Contains(doc, kindRuntimeClass) {
 					helm.UnmarshalK8SYaml(t, doc, &runtimeClass)
 				}
 			}
 			assert.Equal(t, "gvisor", runtimeClass.Name)
 			assert.Equal(t, "runsc", runtimeClass.Handler)
-			assert.Contains(t, output, "kind: DaemonSet")
-			assert.Contains(t, output, "kind: ServiceAccount")
-			assert.Contains(t, output, "kind: ClusterRole")
-			assert.Contains(t, output, "kind: ConfigMap")
+			assert.Contains(t, output, kindDaemonSet)
+			assert.Contains(t, output, kindServiceAccount)
+			assert.Contains(t, output, kindClusterRole)
+			assert.Contains(t, output, kindConfigMap)
 		})
 	}
 }
@@ -189,12 +208,12 @@ func TestGvisorRuntimeClassOnlyWithoutInstaller(t *testing.T) {
 			output, err := renderGvisor(t, chart, "gvisor-enabled-no-installer.yaml")
 			require.NoError(t, err)
 
-			assert.Contains(t, output, "kind: RuntimeClass")
-			assert.NotContains(t, output, "kind: ServiceAccount")
-			assert.NotContains(t, output, "kind: ClusterRole")
+			assert.Contains(t, output, kindRuntimeClass)
+			assert.NotContains(t, output, kindServiceAccount)
+			assert.NotContains(t, output, kindClusterRole)
 			assert.NotContains(t, output, "kind: ClusterRoleBinding")
-			assert.NotContains(t, output, "kind: ConfigMap")
-			assert.NotContains(t, output, "kind: DaemonSet")
+			assert.NotContains(t, output, kindConfigMap)
+			assert.NotContains(t, output, kindDaemonSet)
 		})
 	}
 }
@@ -204,7 +223,7 @@ func TestGvisorRuntimeClassOnlyWithoutInstaller(t *testing.T) {
 func TestGvisorInstallerRBAC(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderGvisor(t, chart, "gvisor-installer.yaml")
+			output, err := renderGvisor(t, chart, gvisorInstallerFixture)
 			require.NoError(t, err)
 
 			var serviceAccount corev1.ServiceAccount
@@ -247,12 +266,12 @@ func TestGvisorInstallerRBAC(t *testing.T) {
 func TestGvisorInstallerDaemonSet(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderGvisor(t, chart, "gvisor-installer.yaml")
+			output, err := renderGvisor(t, chart, gvisorInstallerFixture)
 			require.NoError(t, err)
 
 			var daemonSet appsv1.DaemonSet
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: DaemonSet") {
+				if strings.Contains(doc, kindDaemonSet) {
 					helm.UnmarshalK8SYaml(t, doc, &daemonSet)
 				}
 			}
@@ -281,9 +300,9 @@ func TestGvisorInstallerDaemonSet(t *testing.T) {
 			for _, v := range podSpec.Volumes {
 				volumes[v.Name] = v
 			}
-			require.Contains(t, volumes, "host-root")
-			require.NotNil(t, volumes["host-root"].HostPath)
-			assert.Equal(t, "/", volumes["host-root"].HostPath.Path)
+			require.Contains(t, volumes, hostRootVolumeName)
+			require.NotNil(t, volumes[hostRootVolumeName].HostPath)
+			assert.Equal(t, "/", volumes[hostRootVolumeName].HostPath.Path)
 			require.Contains(t, volumes, "scripts")
 			require.NotNil(t, volumes["scripts"].ConfigMap)
 			assert.True(t, strings.HasSuffix(volumes["scripts"].ConfigMap.Name, gvisorInstallerSuffix))
@@ -300,7 +319,7 @@ func TestGvisorInstallerImageDigestFallback(t *testing.T) {
 
 			var daemonSet appsv1.DaemonSet
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: DaemonSet") {
+				if strings.Contains(doc, kindDaemonSet) {
 					helm.UnmarshalK8SYaml(t, doc, &daemonSet)
 				}
 			}
@@ -316,7 +335,7 @@ func TestGvisorInstallerImageDigestFallback(t *testing.T) {
 func TestGvisorInstallerSafetyNets(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			script := gvisorInstallerScript(t, chart, "install-gvisor.sh")
+			script := gvisorInstallerScript(t, chart, installGvisorScriptKey)
 
 			assert.Contains(t, script, "containerd --config \"${CONTAINERD_CONFIG}\" config dump")
 			assert.Contains(t, script, "wait_for_containerd_healthy")
@@ -334,7 +353,7 @@ func TestGvisorInstallerSafetyNets(t *testing.T) {
 func TestGvisorInstallerPreflightSkipsExistingRuntime(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			script := gvisorInstallerScript(t, chart, "install-gvisor.sh")
+			script := gvisorInstallerScript(t, chart, installGvisorScriptKey)
 
 			preflightIdx := strings.Index(script, "skipping installation")
 			downloadIdx := strings.Index(script, "already present, skipping download")
@@ -355,15 +374,15 @@ func TestGvisorInstallerRollsOnScriptChange(t *testing.T) {
 		t.Helper()
 		opts := &helm.Options{
 			Logger:      logger.Discard,
-			ValuesFiles: []string{chart.valuesDir + "/gvisor-installer.yaml"},
+			ValuesFiles: []string{chart.valuesDir + gvisorInstallerFixturePath},
 			SetValues:   setValues,
 		}
-		output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/gvisor.yaml"})
+		output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{gvisorTemplate})
 		require.NoError(t, err)
 
 		var daemonSet appsv1.DaemonSet
 		for _, doc := range splitGvisorDocs(output) {
-			if strings.Contains(doc, "kind: DaemonSet") {
+			if strings.Contains(doc, kindDaemonSet) {
 				helm.UnmarshalK8SYaml(t, doc, &daemonSet)
 			}
 		}
@@ -377,18 +396,18 @@ func TestGvisorInstallerRollsOnScriptChange(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			base := scriptsChecksum(t, chart, nil)
 			assert.Equal(t, base, scriptsChecksum(t, chart, nil), "checksum must be stable across renders")
-			assert.NotEqual(t, base, scriptsChecksum(t, chart, map[string]string{"gvisor.installer.runscVersion": "20990101"}),
+			assert.NotEqual(t, base, scriptsChecksum(t, chart, map[string]string{gvisorInstallerRunscVersionKey: "20990101"}),
 				"checksum must change when the gvisor values change")
 
 			output, err := helm.RenderTemplateE(t, &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/gvisor-installer.yaml"},
+				ValuesFiles: []string{chart.valuesDir + gvisorInstallerFixturePath},
 				SetValues:   map[string]string{"gvisor.installer.annotations.example\\.com/owner": "platform"},
-			}, chart.path, chart.release, []string{"templates/gvisor.yaml"})
+			}, chart.path, chart.release, []string{gvisorTemplate})
 			require.NoError(t, err)
 			var daemonSet appsv1.DaemonSet
 			for _, doc := range splitGvisorDocs(output) {
-				if strings.Contains(doc, "kind: DaemonSet") {
+				if strings.Contains(doc, kindDaemonSet) {
 					helm.UnmarshalK8SYaml(t, doc, &daemonSet)
 				}
 			}
@@ -404,7 +423,7 @@ func TestGvisorInstallerRollsOnScriptChange(t *testing.T) {
 func TestGvisorInstallerCleansUpAfterLabelling(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			script := gvisorInstallerScript(t, chart, "run.sh")
+			script := gvisorInstallerScript(t, chart, runScriptKey)
 
 			trapIdx := strings.Index(script, "trap 'rm -rf /host/tmp/gvisor-sa \"${DOWNLOAD_DIR}\"' EXIT")
 			installIdx := strings.Index(script, "chroot /host /bin/bash /opt/gvisor/install-gvisor.sh")
@@ -470,16 +489,16 @@ func renderGvisorScripts(t *testing.T, chart agentChart, setValues, setStrValues
 	t.Helper()
 	output, err := helm.RenderTemplateE(t, &helm.Options{
 		Logger:       logger.Discard,
-		ValuesFiles:  []string{chart.valuesDir + "/gvisor-installer.yaml"},
+		ValuesFiles:  []string{chart.valuesDir + gvisorInstallerFixturePath},
 		SetValues:    setValues,
 		SetStrValues: setStrValues,
-	}, chart.path, chart.release, []string{"templates/gvisor.yaml"})
+	}, chart.path, chart.release, []string{gvisorTemplate})
 	if err != nil {
 		return nil, err
 	}
 	var configMap corev1.ConfigMap
 	for _, doc := range splitGvisorDocs(output) {
-		if strings.Contains(doc, "kind: ConfigMap") {
+		if strings.Contains(doc, kindConfigMap) {
 			helm.UnmarshalK8SYaml(t, doc, &configMap)
 		}
 	}
@@ -496,12 +515,12 @@ func TestGvisorInstallerArchiveLayout(t *testing.T) {
 			t.Run(chart.name+"/"+release, func(t *testing.T) {
 				setStr := map[string]string{}
 				if release != "" {
-					setStr["gvisor.installer.runscVersion"] = release
+					setStr[gvisorInstallerRunscVersionKey] = release
 				}
 				scripts, err := renderGvisorScripts(t, chart, nil, setStr)
 				require.NoError(t, err)
 
-				install := scripts["install-gvisor.sh"]
+				install := scripts[installGvisorScriptKey]
 				assert.Contains(t, install, `for f in gvisor.tar.bz2 gvisor.tar.bz2.sha512; do`)
 				assert.Contains(t, install, "sha512sum -c gvisor.tar.bz2.sha512")
 				assert.NotContains(t, install, "containerd-shim-runsc-v1.sha512")
@@ -510,7 +529,7 @@ func TestGvisorInstallerArchiveLayout(t *testing.T) {
 					assert.Contains(t, install, `GVISOR_RELEASE="`+release+`"`)
 				}
 
-				run := scripts["run.sh"]
+				run := scripts[runScriptKey]
 				assert.True(t, strings.HasPrefix(run, "#!/bin/sh\n"), "run.sh runs on the installer image's sh")
 				assert.NotContains(t, run, "pipefail", "dash (Debian bookworm, Ubuntu 24.04 /bin/sh) rejects set -o pipefail")
 				fetchIdx := strings.Index(run, "install-gvisor.sh fetch")
@@ -535,16 +554,16 @@ func TestGvisorInstallerLegacyLayout(t *testing.T) {
 	for _, chart := range agentCharts {
 		for _, release := range []string{"20260706", "20260714"} {
 			t.Run(chart.name+"/"+release, func(t *testing.T) {
-				scripts, err := renderGvisorScripts(t, chart, nil, map[string]string{"gvisor.installer.runscVersion": release})
+				scripts, err := renderGvisorScripts(t, chart, nil, map[string]string{gvisorInstallerRunscVersionKey: release})
 				require.NoError(t, err)
 
-				install := scripts["install-gvisor.sh"]
+				install := scripts[installGvisorScriptKey]
 				assert.Contains(t, install, "for f in runsc runsc.sha512 containerd-shim-runsc-v1 containerd-shim-runsc-v1.sha512; do")
 				assert.Contains(t, install, "mv runsc containerd-shim-runsc-v1 /usr/local/bin")
 				assert.NotContains(t, install, "gvisor.tar.bz2.sha512")
 				assert.NotContains(t, install, "PHASE}\" == fetch")
 
-				run := scripts["run.sh"]
+				run := scripts[runScriptKey]
 				assert.Contains(t, run, "chroot /host /bin/bash /opt/gvisor/install-gvisor.sh\n")
 				assert.NotContains(t, run, "tar -xjf")
 			})
@@ -556,9 +575,9 @@ func TestGvisorInstallerLegacyLayout(t *testing.T) {
 func TestGvisorInstallerNumericRelease(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			scripts, err := renderGvisorScripts(t, chart, map[string]string{"gvisor.installer.runscVersion": "20261116"}, nil)
+			scripts, err := renderGvisorScripts(t, chart, map[string]string{gvisorInstallerRunscVersionKey: "20261116"}, nil)
 			require.NoError(t, err)
-			assert.Contains(t, scripts["install-gvisor.sh"], `GVISOR_RELEASE="20261116"`)
+			assert.Contains(t, scripts[installGvisorScriptKey], `GVISOR_RELEASE="20261116"`)
 		})
 	}
 }
@@ -568,7 +587,7 @@ func TestGvisorInstallerRejectsInvalidRelease(t *testing.T) {
 	for _, chart := range agentCharts {
 		for _, release := range []string{"latest", "2026-11-16", "20261116-rc1"} {
 			t.Run(chart.name+"/"+release, func(t *testing.T) {
-				_, err := renderGvisorScripts(t, chart, nil, map[string]string{"gvisor.installer.runscVersion": release})
+				_, err := renderGvisorScripts(t, chart, nil, map[string]string{gvisorInstallerRunscVersionKey: release})
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "runscVersion")
 			})
