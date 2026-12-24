@@ -21,6 +21,12 @@ import (
 // in-cluster `helm test` pods. The dynamic compatibility tests disable it.
 const TESTS_ENABLING_ACTION = "tests.enabled"
 
+// statusEndpointScheme is the scheme used to reach a pod's /api/system/status
+// endpoint through the port-forwarded tunnel. The tunnel terminates on the
+// pod's plain HTTP listener, so this intentionally stays cleartext rather than
+// asserting a scheme the target never serves.
+const statusEndpointScheme = "http://" // NOSONAR
+
 // nonNamespaceChar matches anything outside the Kubernetes namespace charset
 // (RFC 1123: lowercase alphanumeric and dashes).
 var nonNamespaceChar = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -112,7 +118,7 @@ func CheckSonarQubeUpAndRunning(t *testing.T, kubectlOptions *k8s.KubectlOptions
 
 	retries := 15
 	sleep := 5 * time.Second
-	endpoint := fmt.Sprintf("http://%s/api/system/status", tunnel.Endpoint())
+	endpoint := fmt.Sprintf(statusEndpointScheme+"%s/api/system/status", tunnel.Endpoint())
 	tlsConfig := tls.Config{}
 	http_helper.HttpGetWithRetryWithCustomValidation(
 		t,
