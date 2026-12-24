@@ -79,7 +79,7 @@ func TestVortexUrlInSonarProperties(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			props := appSonarProperties(t, chart, agentPropertiesOptions(chart, "vortex-enabled.yaml", nil))
-			assert.Equal(t, "http://"+chart.fullnamePrefix()+vortexFullnameSuffix+":8080", props[vortexAnalysisURLProperty])
+			assert.Equal(t, httpURL(chart.fullnamePrefix()+vortexFullnameSuffix+":8080"), props[vortexAnalysisURLProperty])
 
 			// Vortex on its own must not advertise an orchestrator that isn't deployed.
 			assert.NotContains(t, props, hunterOrchestratorURLProperty)
