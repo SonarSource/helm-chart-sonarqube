@@ -19,6 +19,8 @@ var expectedContainerImage string = "sonarqube:26.12.0.136340"
 var ciImageRunSuffix string = "47105596306-1" // docker-sonarqube run that built the ci-values image
 var sqStsTemplate []string = []string{"templates/sonarqube-sts.yaml"}
 
+const communityEditionSuffix = "-community"
+
 func newSQHelmOptions() *helm.Options {
 	return &helm.Options{
 		ExtraArgs: map[string][]string{"install": {"--dry-run"}},
@@ -81,7 +83,7 @@ func TestNoTagLatestCommunity(t *testing.T) {
 
 	actualContainers := rendered.Spec.Template.Spec.Containers
 	assert.Equal(t, 1, len(actualContainers))
-	assert.Equal(t, expectedContainerImage+"-community", actualContainers[0].Image)
+	assert.Equal(t, expectedContainerImage+communityEditionSuffix, actualContainers[0].Image)
 }
 
 func TestNoTagAppVersionDeveloper(t *testing.T) {
@@ -103,7 +105,7 @@ func TestShouldUseBuildNumber(t *testing.T) {
 
 	actualContainers := rendered.Spec.Template.Spec.Containers
 	assert.Equal(t, 1, len(actualContainers))
-	assert.Equal(t, expectedContainerImage+"-community", actualContainers[0].Image)
+	assert.Equal(t, expectedContainerImage+communityEditionSuffix, actualContainers[0].Image)
 }
 
 func TestShouldUseImageTag(t *testing.T) {
@@ -142,7 +144,7 @@ func TestCiValues(t *testing.T) {
 	rendered := renderSQStsTemplate(t, chartPath+"/ci/ci-values.yaml", newSQHelmOptions())
 	actualContainers := rendered.Spec.Template.Spec.Containers
 	assert.Equal(t, 1, len(actualContainers))
-	assert.Equal(t, "sonarsource/"+expectedContainerImage+"-"+ciImageRunSuffix+"-community", actualContainers[0].Image)
+	assert.Equal(t, "sonarsource/"+expectedContainerImage+"-"+ciImageRunSuffix+communityEditionSuffix, actualContainers[0].Image)
 }
 
 // TestCiOpenshiftVerifierValues loads the values used by the OpenShift Verifier at runtime: like
@@ -158,7 +160,7 @@ func TestCiOpenshiftVerifierValues(t *testing.T) {
 		ciValuesFile  string
 		expectedImage string
 	}{
-		{ciValuesFile: "ci-values.yaml", expectedImage: "sonarsource/" + expectedContainerImage + "-" + ciImageRunSuffix + "-community"},
+		{ciValuesFile: "ci-values.yaml", expectedImage: "sonarsource/" + expectedContainerImage + "-" + ciImageRunSuffix + communityEditionSuffix},
 		{ciValuesFile: "agentic-values.yaml", expectedImage: "sonarqube:2026.6.0-enterprise"},
 	}
 	for _, tc := range table {

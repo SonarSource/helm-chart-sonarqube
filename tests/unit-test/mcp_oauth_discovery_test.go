@@ -14,6 +14,7 @@ import (
 // host root, so the default Ingress and HTTPRoute route that path too, whether or not the chart runs MCP.
 
 const mcpOAuthDiscoveryPath = "/.well-known/oauth-authorization-server/sonarqube"
+const sonarWebContextPath = "/sonarqube/"
 
 func renderRoute(t *testing.T, chart agentChart, template string, setValues map[string]string) string {
 	t.Helper()
@@ -73,16 +74,16 @@ func TestMcpOAuthDiscoveryIngress(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("web context adds the discovery path to the same backend", func(t *testing.T) {
-				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": "/sonarqube/"})
+				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath})
 				require.Len(t, paths, 2)
-				assert.Equal(t, "/sonarqube/", paths[0].Path)
+				assert.Equal(t, sonarWebContextPath, paths[0].Path)
 				assert.Equal(t, mcpOAuthDiscoveryPath, paths[1].Path)
 				assert.Equal(t, networkingv1.PathTypeImplementationSpecific, *paths[1].PathType)
 				assert.Equal(t, paths[0].Backend, paths[1].Backend)
 			})
 
 			t.Run("discovery path stays ImplementationSpecific with a Prefix host", func(t *testing.T) {
-				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": "/sonarqube/", "ingress.hosts[0].pathType": "Prefix"})
+				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "ingress.hosts[0].pathType": "Prefix"})
 				require.Len(t, paths, 2)
 				assert.Equal(t, networkingv1.PathTypePrefix, *paths[0].PathType)
 				assert.Equal(t, networkingv1.PathTypeImplementationSpecific, *paths[1].PathType)
@@ -94,13 +95,13 @@ func TestMcpOAuthDiscoveryIngress(t *testing.T) {
 
 			for _, rootPath := range []string{"/", "/*"} {
 				t.Run("host root path "+rootPath+" adds no path", func(t *testing.T) {
-					assert.Len(t, ingressPaths(t, chart, map[string]string{"sonarWebContext": "/sonarqube/", "ingress.hosts[0].path": rootPath}), 1)
+					assert.Len(t, ingressPaths(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "ingress.hosts[0].path": rootPath}), 1)
 				})
 			}
 
 			for _, contextPath := range []string{"/sonarqube", "/sonarqube/*"} {
 				t.Run("custom path "+contextPath+" adds the discovery path", func(t *testing.T) {
-					paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": "/sonarqube/", "ingress.hosts[0].path": contextPath})
+					paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "ingress.hosts[0].path": contextPath})
 					require.Len(t, paths, 2)
 					assert.Equal(t, contextPath, paths[0].Path)
 					assert.Equal(t, mcpOAuthDiscoveryPath, paths[1].Path)
@@ -108,7 +109,7 @@ func TestMcpOAuthDiscoveryIngress(t *testing.T) {
 			}
 
 			t.Run("mcp disabled still adds the discovery path", func(t *testing.T) {
-				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": "/sonarqube/", "mcp.enabled": "false"})
+				paths := ingressPaths(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "mcp.enabled": "false"})
 				require.Len(t, paths, 2)
 				assert.Equal(t, mcpOAuthDiscoveryPath, paths[1].Path)
 			})
@@ -120,8 +121,8 @@ func TestMcpOAuthDiscoveryHTTPRoute(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("web context adds the discovery match to the default rule", func(t *testing.T) {
-				assert.Equal(t, []string{"PathPrefix /sonarqube/", "PathPrefix " + mcpOAuthDiscoveryPath},
-					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": "/sonarqube/"}))
+				assert.Equal(t, []string{"PathPrefix " + sonarWebContextPath, "PathPrefix " + mcpOAuthDiscoveryPath},
+					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath}))
 			})
 
 			t.Run("no web context adds no match", func(t *testing.T) {
@@ -130,15 +131,15 @@ func TestMcpOAuthDiscoveryHTTPRoute(t *testing.T) {
 
 			t.Run("custom rules are left as set", func(t *testing.T) {
 				assert.Equal(t, []string{"PathPrefix /bar"}, httpRouteMatches(t, chart, map[string]string{
-					"sonarWebContext":                          "/sonarqube/",
+					"sonarWebContext":                          sonarWebContextPath,
 					"httproute.rules[0].matches[0].path.type":  "PathPrefix",
 					"httproute.rules[0].matches[0].path.value": "/bar",
 				}))
 			})
 
 			t.Run("mcp disabled still adds the discovery match", func(t *testing.T) {
-				assert.Equal(t, []string{"PathPrefix /sonarqube/", "PathPrefix " + mcpOAuthDiscoveryPath},
-					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": "/sonarqube/", "mcp.enabled": "false"}))
+				assert.Equal(t, []string{"PathPrefix " + sonarWebContextPath, "PathPrefix " + mcpOAuthDiscoveryPath},
+					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "mcp.enabled": "false"}))
 			})
 		})
 	}
