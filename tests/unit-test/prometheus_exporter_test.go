@@ -17,6 +17,8 @@ import (
 const (
 	defaultPrometheusExporterVersion = "1.6.0"
 	prometheusExporterChecksum       = "a95983fd96e865d2bcdf911cc500e7c82808c27ab9fd226bf96732b6c3d8c46e"
+	prometheusExporterEnabledFixture = "prometheus-exporter-enabled.yaml"
+	pinnedPrometheusExporterVersion  = "0.17.2"
 )
 
 type prometheusPodMonitor struct {
@@ -99,7 +101,7 @@ func prometheusExporterURL(version string) string {
 func TestPrometheusExporterDefaultRendering(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			args := prometheusExporterArgs(t, chart, []string{"prometheus-exporter-enabled.yaml"}, nil)
+			args := prometheusExporterArgs(t, chart, []string{prometheusExporterEnabledFixture}, nil)
 
 			assert.Contains(t, args, "curl -s -L --fail")
 			assert.Contains(t, args, prometheusExporterURL(defaultPrometheusExporterVersion))
@@ -115,7 +117,7 @@ func TestPrometheusExporterVersionAwareDownloadURL(t *testing.T) {
 		name    string
 		version string
 	}{
-		{name: "maven", version: "0.17.2"},
+		{name: "maven", version: pinnedPrometheusExporterVersion},
 		{name: "legacy-two-part", version: "0.10"},
 		{name: "github-boundary", version: "1.1.0"},
 	}
@@ -124,7 +126,7 @@ func TestPrometheusExporterVersionAwareDownloadURL(t *testing.T) {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					args := prometheusExporterArgs(t, chart, []string{"prometheus-exporter-enabled.yaml"}, map[string]string{
+					args := prometheusExporterArgs(t, chart, []string{prometheusExporterEnabledFixture}, map[string]string{
 						prometheusExporterValueKey(chart, "version"): tc.version,
 					})
 
@@ -140,15 +142,15 @@ func TestPrometheusExporterCustomURLChecksumAndCertificateFlag(t *testing.T) {
 
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			args := prometheusExporterArgs(t, chart, []string{"prometheus-exporter-enabled.yaml"}, map[string]string{
-				prometheusExporterValueKey(chart, "version"):            "0.17.2",
+			args := prometheusExporterArgs(t, chart, []string{prometheusExporterEnabledFixture}, map[string]string{
+				prometheusExporterValueKey(chart, "version"):            pinnedPrometheusExporterVersion,
 				prometheusExporterValueKey(chart, "downloadURL"):        customURL,
 				prometheusExporterValueKey(chart, "sha256"):             prometheusExporterChecksum,
 				prometheusExporterValueKey(chart, "noCheckCertificate"): "true",
 			})
 
 			assert.Contains(t, args, customURL)
-			assert.NotContains(t, args, prometheusExporterURL("0.17.2"))
+			assert.NotContains(t, args, prometheusExporterURL(pinnedPrometheusExporterVersion))
 			assert.Contains(t, args, "--insecure")
 			assert.Contains(t, args, prometheusExporterChecksum)
 			assert.Contains(t, args, "sha256sum -c -")
@@ -161,9 +163,9 @@ func TestPrometheusExporterChecksumDisabled(t *testing.T) {
 		name     string
 		fixtures []string
 	}{
-		{name: "unset", fixtures: []string{"prometheus-exporter-enabled.yaml"}},
-		{name: "empty", fixtures: []string{"prometheus-exporter-enabled.yaml", "prometheus-exporter-sha256-empty.yaml"}},
-		{name: "null", fixtures: []string{"prometheus-exporter-enabled.yaml", "prometheus-exporter-sha256-null.yaml"}},
+		{name: "unset", fixtures: []string{prometheusExporterEnabledFixture}},
+		{name: "empty", fixtures: []string{prometheusExporterEnabledFixture, "prometheus-exporter-sha256-empty.yaml"}},
+		{name: "null", fixtures: []string{prometheusExporterEnabledFixture, "prometheus-exporter-sha256-null.yaml"}},
 	}
 
 	for _, chart := range agentCharts {
@@ -186,7 +188,7 @@ func TestPrometheusExporterNetrcCreds(t *testing.T) {
 			setValues := map[string]string{
 				prometheusExporterValueKey(chart, "netrcCreds"): secretName,
 			}
-			podSpec := prometheusExporterPodSpec(t, chart, []string{"prometheus-exporter-enabled.yaml"}, setValues)
+			podSpec := prometheusExporterPodSpec(t, chart, []string{prometheusExporterEnabledFixture}, setValues)
 			container := findInitContainerByName(podSpec.InitContainers, "inject-prometheus-exporter")
 			require.NotNil(t, container)
 
@@ -240,7 +242,7 @@ func TestPrometheusPodMonitorMetricsPath(t *testing.T) {
 						}
 					}
 
-					monitor := renderPrometheusPodMonitor(t, chart, []string{"prometheus-exporter-enabled.yaml"}, setValues)
+					monitor := renderPrometheusPodMonitor(t, chart, []string{prometheusExporterEnabledFixture}, setValues)
 					pathsByPort := make(map[string]string, len(monitor.Spec.PodMetricsEndpoints))
 					for _, endpoint := range monitor.Spec.PodMetricsEndpoints {
 						pathsByPort[endpoint.Port] = endpoint.Path
@@ -265,7 +267,9 @@ func renderNotes(t *testing.T, chart agentChart, fixtures []string, setValues ma
 	for key, value := range setValues {
 		args = append(args, "--set", key+"="+value)
 	}
-	output, err := exec.Command("helm", args...).CombinedOutput()
+	helmPath, err := exec.LookPath("helm")
+	require.NoError(t, err)
+	output, err := exec.Command(helmPath, args...).CombinedOutput()
 	require.NoError(t, err, string(output))
 	return string(output)
 }
@@ -276,7 +280,7 @@ func TestPrometheusExporterNotesWarnsOnDefaultVersion(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("default", func(t *testing.T) {
-				notes := renderNotes(t, chart, []string{"prometheus-exporter-enabled.yaml"}, nil)
+				notes := renderNotes(t, chart, []string{prometheusExporterEnabledFixture}, nil)
 				assert.Contains(t, notes, warning)
 				assert.Contains(t, notes, "Scrape /metrics")
 				assert.Contains(t, notes, "jvm_memory_used_bytes")
@@ -287,14 +291,14 @@ func TestPrometheusExporterNotesWarnsOnDefaultVersion(t *testing.T) {
 				name   string
 				values map[string]string
 			}{
-				{name: "pinned", values: map[string]string{prometheusExporterValueKey(chart, "version"): "0.17.2"}},
+				{name: "pinned", values: map[string]string{prometheusExporterValueKey(chart, "version"): pinnedPrometheusExporterVersion}},
 				{name: "disabled", values: map[string]string{prometheusExporterValueKey(chart, "enabled"): "false"}},
 				{name: "downloadURL", values: map[string]string{prometheusExporterValueKey(chart, "downloadURL"): "https://downloads.example.test/jmx_prometheus_javaagent.jar"}},
 				{name: "acknowledged", values: map[string]string{prometheusExporterValueKey(chart, "prometheusAcknowledged"): "true"}},
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					notes := renderNotes(t, chart, []string{"prometheus-exporter-enabled.yaml"}, tc.values)
+					notes := renderNotes(t, chart, []string{prometheusExporterEnabledFixture}, tc.values)
 					assert.NotContains(t, notes, warning)
 				})
 			}
