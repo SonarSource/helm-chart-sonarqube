@@ -15,6 +15,7 @@ import (
 
 const mcpOAuthDiscoveryPath = "/.well-known/oauth-authorization-server/sonarqube"
 const sonarWebContextPath = "/sonarqube/"
+const pathPrefixMatch = "PathPrefix "
 
 func renderRoute(t *testing.T, chart agentChart, template string, setValues map[string]string) string {
 	t.Helper()
@@ -121,7 +122,7 @@ func TestMcpOAuthDiscoveryHTTPRoute(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("web context adds the discovery match to the default rule", func(t *testing.T) {
-				assert.Equal(t, []string{"PathPrefix " + sonarWebContextPath, "PathPrefix " + mcpOAuthDiscoveryPath},
+				assert.Equal(t, []string{pathPrefixMatch + sonarWebContextPath, pathPrefixMatch + mcpOAuthDiscoveryPath},
 					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath}))
 			})
 
@@ -138,7 +139,7 @@ func TestMcpOAuthDiscoveryHTTPRoute(t *testing.T) {
 			})
 
 			t.Run("mcp disabled still adds the discovery match", func(t *testing.T) {
-				assert.Equal(t, []string{"PathPrefix " + sonarWebContextPath, "PathPrefix " + mcpOAuthDiscoveryPath},
+				assert.Equal(t, []string{pathPrefixMatch + sonarWebContextPath, pathPrefixMatch + mcpOAuthDiscoveryPath},
 					httpRouteMatches(t, chart, map[string]string{"sonarWebContext": sonarWebContextPath, "mcp.enabled": "false"}))
 			})
 		})
