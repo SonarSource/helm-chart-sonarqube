@@ -18,6 +18,17 @@ import (
 
 const vortexFullnameSuffix = "-vortex"
 
+// Fixture names, template paths and property keys repeated across the tests in this file, kept in
+// one place so changing one of them doesn't require touching every test case that references it.
+const (
+	vortexStorageCredentialsFixture = "vortex-storage-credentials.yaml"
+	vortexStorageBucketKey          = "vortexAnalysis.storage.bucket"
+	vortexStorageRegionKey          = "vortexAnalysis.storage.region"
+	// The chart intentionally wires plain HTTP for in-cluster traffic (see vortex.yaml), so these
+	// tests assert against the real, cleartext value rather than a safer one the chart never emits.
+	vortexHTTPScheme = "http://" // NOSONAR
+)
+
 func renderVortex(t *testing.T, chart agentChart, fixture string, templates ...string) (string, error) {
 	t.Helper()
 	opts := &helm.Options{
@@ -49,12 +60,12 @@ func vortexDocKind(doc string) string {
 
 func vortexDeployment(t *testing.T, chart agentChart, fixture string) appsv1.Deployment {
 	t.Helper()
-	output, err := renderVortex(t, chart, fixture, "templates/vortex.yaml")
+	output, err := renderVortex(t, chart, fixture, vortexTemplatePath)
 	require.NoError(t, err)
 
 	var deployment appsv1.Deployment
 	helm.UnmarshalK8SYaml(t, output, &deployment)
-	require.NotEmpty(t, deployment.Name, "no Deployment rendered by templates/vortex.yaml")
+	require.NotEmpty(t, deployment.Name, "no Deployment rendered by "+vortexTemplatePath)
 	return deployment
 }
 
@@ -71,9 +82,9 @@ func TestVortexDisabledByDefault(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			for _, tpl := range []string{
-				"templates/vortex.yaml",
+				vortexTemplatePath,
 				"templates/vortex-service.yaml",
-				"templates/vortex-secret.yaml",
+				vortexSecretTemplate,
 			} {
 				output, err := renderVortex(t, chart, "vortex-disabled.yaml", tpl)
 				require.Error(t, err, "%s must render nothing when vortexAnalysis.enabled is false", tpl)
@@ -87,12 +98,12 @@ func TestVortexDisabledByDefault(t *testing.T) {
 func TestVortexIndependentOfAgentComponents(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := vortexDeployment(t, chart, "vortex-enabled.yaml")
+			deployment := vortexDeployment(t, chart, vortexEnabledFixture)
 			assert.Equal(t, chart.fullnamePrefix()+vortexFullnameSuffix, deployment.Name)
 			assert.Equal(t, "vortex", deployment.Labels["app.kubernetes.io/component"])
 
 			// It uses the release's own ServiceAccount, like the MCP server.
-			_, err := renderVortex(t, chart, "vortex-enabled.yaml", "templates/agent-serviceaccount.yaml")
+			_, err := renderVortex(t, chart, vortexEnabledFixture, "templates/agent-serviceaccount.yaml")
 			require.Error(t, err, "the agent ServiceAccount template must render nothing for a vortex-only install")
 		})
 	}
@@ -105,7 +116,7 @@ func TestVortexAppNodeWiring(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
 			t.Run("set when enabled", func(t *testing.T) {
-				output, err := renderVortex(t, chart, "vortex-enabled.yaml", chart.appTemplate)
+				output, err := renderVortex(t, chart, vortexEnabledFixture, chart.appTemplate)
 				require.NoError(t, err)
 
 				var app appsv1.Deployment
@@ -114,7 +125,7 @@ func TestVortexAppNodeWiring(t *testing.T) {
 
 				vortex, ok := env["SONAR_VORTEX_ANALYSIS_URL"]
 				require.True(t, ok, "app nodes must receive SONAR_VORTEX_ANALYSIS_URL when the service is enabled")
-				assert.Equal(t, "http://"+chart.fullnamePrefix()+vortexFullnameSuffix+":8080", vortex.Value)
+				assert.Equal(t, vortexHTTPScheme+chart.fullnamePrefix()+vortexFullnameSuffix+":8080", vortex.Value)
 			})
 
 			t.Run("absent when disabled", func(t *testing.T) {
@@ -136,12 +147,12 @@ func TestVortexAppNodeWiring(t *testing.T) {
 func TestVortexContainerEnv(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec.Containers[0]
+			container := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec.Containers[0]
 			env := vortexContainerEnv(container)
 
 			url, ok := env["VORTEX_ANALYSIS_SONARQUBE_URL"]
 			require.True(t, ok)
-			assert.Equal(t, "http://"+chart.fullnamePrefix()+":9000", url.Value)
+			assert.Equal(t, vortexHTTPScheme+chart.fullnamePrefix()+":9000", url.Value)
 
 			_, ok = env["VORTEX_ANALYSIS_SONARQUBE_TOKEN"]
 			assert.False(t, ok, "Vortex no longer reads a callback token; it authenticates with the derived agentic signing key")
@@ -161,7 +172,7 @@ func TestVortexContainerEnv(t *testing.T) {
 func TestVortexStorageEnv(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec.Containers[0]
+			container := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec.Containers[0]
 			env := vortexContainerEnv(container)
 
 			assert.Equal(t, "S3", env["SONAR_AGENTIC_STORAGE_TYPE"].Value)
@@ -199,10 +210,12 @@ func TestVortexFilesystemStorage(t *testing.T) {
 func TestVortexStorageCredentials(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := vortexDeployment(t, chart, "vortex-storage-credentials.yaml").Spec.Template.Spec.Containers[0]
+			container := vortexDeployment(t, chart, vortexStorageCredentialsFixture).Spec.Template.Spec.Containers[0]
 			env := vortexContainerEnv(container)
 
-			assert.Equal(t, "http://minio.minio.svc:9000", env["SONAR_AGENTIC_STORAGE_ENDPOINT"].Value)
+			// Test-only MinIO endpoint: the custom-endpoint fixture deliberately points at a plain-HTTP
+			// in-cluster address, matching how an operator would configure a non-TLS MinIO instance.
+			assert.Equal(t, vortexHTTPScheme+"minio.minio.svc:9000", env["SONAR_AGENTIC_STORAGE_ENDPOINT"].Value) // NOSONAR
 
 			accessKey := env["SONAR_AGENTIC_STORAGE_ACCESS_KEY"]
 			require.NotNil(t, accessKey.ValueFrom)
@@ -214,7 +227,7 @@ func TestVortexStorageCredentials(t *testing.T) {
 			require.NotNil(t, secretKey.ValueFrom)
 			assert.Equal(t, "SONAR_AGENTIC_STORAGE_SECRET_KEY", secretKey.ValueFrom.SecretKeyRef.Key)
 
-			output, err := renderVortex(t, chart, "vortex-storage-credentials.yaml", "templates/vortex-secret.yaml")
+			output, err := renderVortex(t, chart, vortexStorageCredentialsFixture, vortexSecretTemplate)
 			require.NoError(t, err)
 			var secret corev1.Secret
 			helm.UnmarshalK8SYaml(t, output, &secret)
@@ -236,7 +249,7 @@ func TestVortexStorageExistingSecret(t *testing.T) {
 			assert.Equal(t, "my-minio-credentials", accessKey.ValueFrom.SecretKeyRef.Name)
 			assert.Equal(t, "SONAR_AGENTIC_STORAGE_ACCESS_KEY", accessKey.ValueFrom.SecretKeyRef.Key)
 
-			output, err := renderVortex(t, chart, "vortex-storage-existing-secret.yaml", "templates/vortex-secret.yaml")
+			output, err := renderVortex(t, chart, "vortex-storage-existing-secret.yaml", vortexSecretTemplate)
 			require.Error(t, err, "no Secret may be rendered when the storage credentials come from an existingSecret")
 			assert.Empty(t, strings.TrimSpace(output))
 		})
@@ -248,7 +261,7 @@ func TestVortexStorageExistingSecret(t *testing.T) {
 func TestVortexDoesNotAutomountServiceAccountToken(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			podSpec := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec
+			podSpec := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec
 			require.NotNil(t, podSpec.AutomountServiceAccountToken)
 			assert.False(t, *podSpec.AutomountServiceAccountToken)
 			assert.Equal(t, "default", podSpec.ServiceAccountName)
@@ -274,7 +287,7 @@ func TestVortexServiceAccount(t *testing.T) {
 			assert.Equal(t, podSpec.ServiceAccountName, sa.Name)
 			assert.Equal(t, "arn:aws:iam::123456789012:role/vortex", sa.Annotations["eks.amazonaws.com/role-arn"])
 
-			_, err = renderVortex(t, chart, "vortex-enabled.yaml", "templates/vortex-serviceaccount.yaml")
+			_, err = renderVortex(t, chart, vortexEnabledFixture, "templates/vortex-serviceaccount.yaml")
 			require.Error(t, err, "no ServiceAccount may render when vortexAnalysis.serviceAccount.create is false")
 		})
 	}
@@ -286,7 +299,7 @@ func TestVortexServiceAccount(t *testing.T) {
 func TestVortexRollsOnStorageCredentialChange(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			annotations := vortexDeployment(t, chart, "vortex-storage-credentials.yaml").Spec.Template.Annotations
+			annotations := vortexDeployment(t, chart, vortexStorageCredentialsFixture).Spec.Template.Annotations
 			checksum, ok := annotations["checksum/secret"]
 			require.True(t, ok, "the pod template must carry a checksum of the credentials Secret")
 
@@ -296,7 +309,7 @@ func TestVortexRollsOnStorageCredentialChange(t *testing.T) {
 				ValuesFiles: []string{chart.valuesDir + "/vortex-storage-credentials.yaml"},
 				SetValues:   map[string]string{"vortexAnalysis.storage.secretKey": "rotated-secret"},
 			}
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 
 			var rotated appsv1.Deployment
@@ -311,7 +324,7 @@ func TestVortexRollsOnStorageCredentialChange(t *testing.T) {
 func TestVortexUsesRollingUpdateStrategy(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			deployment := vortexDeployment(t, chart, "vortex-enabled.yaml")
+			deployment := vortexDeployment(t, chart, vortexEnabledFixture)
 			assert.Equal(t, appsv1.RollingUpdateDeploymentStrategyType, deployment.Spec.Strategy.Type)
 		})
 	}
@@ -322,7 +335,7 @@ func TestVortexUsesRollingUpdateStrategy(t *testing.T) {
 func TestVortexPullSecrets(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			podSpec := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec
+			podSpec := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec
 
 			var names []string
 			for _, s := range podSpec.ImagePullSecrets {
@@ -339,7 +352,7 @@ func TestVortexPullSecrets(t *testing.T) {
 func TestVortexScheduling(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			podSpec := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec
+			podSpec := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec
 
 			assert.Equal(t, map[string]string{"vortex": "true"}, podSpec.NodeSelector)
 
@@ -381,7 +394,7 @@ func TestVortexSchedulingWinsOverGlobal(t *testing.T) {
 func TestVortexProbes(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec.Containers[0]
+			container := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec.Containers[0]
 
 			for name, probe := range map[string]*corev1.Probe{
 				"startup":   container.StartupProbe,
@@ -405,7 +418,7 @@ func TestVortexProbes(t *testing.T) {
 func TestVortexService(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderVortex(t, chart, "vortex-enabled.yaml", "templates/vortex-service.yaml")
+			output, err := renderVortex(t, chart, vortexEnabledFixture, "templates/vortex-service.yaml")
 			require.NoError(t, err)
 
 			var service corev1.Service
@@ -414,7 +427,7 @@ func TestVortexService(t *testing.T) {
 			require.Len(t, service.Spec.Ports, 1)
 			assert.Equal(t, int32(8080), service.Spec.Ports[0].Port)
 
-			podLabels := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Labels
+			podLabels := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Labels
 			for k, v := range service.Spec.Selector {
 				assert.Equal(t, v, podLabels[k], "Service selector %q must match the pod labels", k)
 			}
@@ -427,7 +440,7 @@ func TestVortexService(t *testing.T) {
 func TestVortexRequiresImageRepository(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			_, err := renderVortex(t, chart, "vortex-no-image.yaml", "templates/vortex.yaml")
+			_, err := renderVortex(t, chart, "vortex-no-image.yaml", vortexTemplatePath)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "vortexAnalysis.image.repository is not set")
 		})
@@ -443,9 +456,9 @@ func TestVortexRequiresTagAndStorage(t *testing.T) {
 		expected string
 	}{
 		"image tag":      {map[string]string{"vortexAnalysis.image.tag": ""}, "vortexAnalysis.image.tag is not set"},
-		"storage type":   {map[string]string{"vortexAnalysis.storage.type": ""}, "vortexAnalysis.storage.type is not set"},
-		"storage bucket": {map[string]string{"vortexAnalysis.storage.bucket": ""}, "vortexAnalysis.storage.bucket is not set"},
-		"storage region": {map[string]string{"vortexAnalysis.storage.region": ""}, "vortexAnalysis.storage.region is not set"},
+		"storage type":   {map[string]string{vortexStorageTypeKey: ""}, "vortexAnalysis.storage.type is not set"},
+		"storage bucket": {map[string]string{vortexStorageBucketKey: ""}, "vortexAnalysis.storage.bucket is not set"},
+		"storage region": {map[string]string{vortexStorageRegionKey: ""}, "vortexAnalysis.storage.region is not set"},
 		"storage partial credentials": {
 			map[string]string{"vortexAnalysis.storage.accessKey": "only-access-key"},
 			"only one of vortexAnalysis.storage.accessKey / vortexAnalysis.storage.secretKey is set",
@@ -458,10 +471,10 @@ func TestVortexRequiresTagAndStorage(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					opts := &helm.Options{
 						Logger:      logger.Discard,
-						ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+						ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 						SetValues:   tc.unset,
 					}
-					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), tc.expected)
 				})
@@ -480,15 +493,15 @@ func TestVortexStorageBucketRegionNotRequiredWhenFileBased(t *testing.T) {
 				t.Run(storageType+" with a baseDir succeeds", func(t *testing.T) {
 					opts := &helm.Options{
 						Logger:      logger.Discard,
-						ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+						ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 						SetValues: map[string]string{
-							"vortexAnalysis.storage.bucket":             "",
-							"vortexAnalysis.storage.region":             "",
-							"vortexAnalysis.storage.type":               storageType,
+							vortexStorageBucketKey:                      "",
+							vortexStorageRegionKey:                      "",
+							vortexStorageTypeKey:                        storageType,
 							"vortexAnalysis.storage.filesystem.baseDir": "/agentic-storage",
 						},
 					}
-					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 					require.NoError(t, err)
 				})
 
@@ -498,14 +511,14 @@ func TestVortexStorageBucketRegionNotRequiredWhenFileBased(t *testing.T) {
 				t.Run(storageType+" without a baseDir fails", func(t *testing.T) {
 					opts := &helm.Options{
 						Logger:      logger.Discard,
-						ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+						ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 						SetValues: map[string]string{
-							"vortexAnalysis.storage.bucket": "",
-							"vortexAnalysis.storage.region": "",
-							"vortexAnalysis.storage.type":   storageType,
+							vortexStorageBucketKey: "",
+							vortexStorageRegionKey: "",
+							vortexStorageTypeKey:   storageType,
 						},
 					}
-					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+					_, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), "vortexAnalysis.storage.filesystem.baseDir is not set")
 				})
@@ -590,7 +603,7 @@ func vortexHasUnrestrictedEgress(rules []networkingv1.NetworkPolicyEgressRule) b
 func TestVortexAppNodeNetworkPolicy(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			output, err := renderVortex(t, chart, "vortex-enabled.yaml", "templates/networkpolicy.yaml")
+			output, err := renderVortex(t, chart, vortexEnabledFixture, "templates/networkpolicy.yaml")
 			require.NoError(t, err)
 
 			policy := vortexAppNodePolicy(t, chart, output)
@@ -621,16 +634,16 @@ func TestVortexFollowsServicePorts(t *testing.T) {
 			ports := map[string]string{"service.externalPort": "80", "service.internalPort": "9500"}
 			opts := &helm.Options{
 				Logger:      logger.Discard,
-				ValuesFiles: []string{chart.valuesDir + "/vortex-enabled.yaml"},
+				ValuesFiles: []string{chart.valuesDir + "/" + vortexEnabledFixture},
 				SetValues:   ports,
 			}
 
-			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/vortex.yaml"})
+			output, err := helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{vortexTemplatePath})
 			require.NoError(t, err)
 			var deployment appsv1.Deployment
 			helm.UnmarshalK8SYaml(t, output, &deployment)
 			url := vortexContainerEnv(deployment.Spec.Template.Spec.Containers[0])["VORTEX_ANALYSIS_SONARQUBE_URL"]
-			assert.Equal(t, "http://"+chart.fullnamePrefix()+":80", url.Value,
+			assert.Equal(t, vortexHTTPScheme+chart.fullnamePrefix()+":80", url.Value,
 				"the callback URL must use the Service port")
 
 			output, err = helm.RenderTemplateE(t, opts, chart.path, chart.release, []string{"templates/networkpolicy.yaml"})
@@ -648,7 +661,7 @@ func TestVortexFollowsServicePorts(t *testing.T) {
 func TestVortexResources(t *testing.T) {
 	for _, chart := range agentCharts {
 		t.Run(chart.name, func(t *testing.T) {
-			container := vortexDeployment(t, chart, "vortex-enabled.yaml").Spec.Template.Spec.Containers[0]
+			container := vortexDeployment(t, chart, vortexEnabledFixture).Spec.Template.Spec.Containers[0]
 
 			assert.Equal(t, "1", container.Resources.Requests.Cpu().String())
 			assert.Equal(t, "6Gi", container.Resources.Requests.Memory().String())
